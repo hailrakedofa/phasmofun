@@ -1,0 +1,475 @@
+import {setupHouse,tickHouse,useFixture,take,release} from './house.js';
+import {archive,byId,difficulty,pick,randFrom,distance,clamp,sample,stamina,pace,clues,pay} from './rules.js';
+import {level,move,place,facing,focus,route} from './map.js';
+
+const at=p=>({x:p.x,z:p.z});
+const operative=p=>!p.left&&!p.dead;
+export const powered=p=>p.light||(p.tool<=4&&p.on);
+export const lit=(s,id)=>s.power&&!!s.lights[id];
+export const watched=(l,s,p,q,reach=7,cone=.58)=>q&&distance(p,q)<reach&&(distance(p,q)<.72||facing(p,q)>cone)&&l.clear(p,q,s.open);
+const gap=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+export function newInvestigator(id,name,spawn,diff){
+  return {id,name,...at(spawn),yaw:0,pitch:0,energy:3,wait:0,tired:false,calm:diff.calm,light:true,on:true,tool:0,carry:null,stowed:false,
+    run:false,moving:false,crouch:false,distance:0,hidden:null,dead:false,left:false,choice:null,
+    film:5,temp:null,meter:1,sample:0,radio:0,voice:0,shot:0,reading:'',cool:0,cursed:false,notice:null,seen:[],visited:[]};
+}
+export class Field {
+  constructor({map=0,mode=0,seed=Date.now(),type,home,team=[{id:'solo',name:'Оператор'}]}={}){
+    this.rand=randFrom(seed);
+    this.l=level(map);this.df=difficulty[mode];
+    const l=this.l, df=this.df;
+    this.type=type===undefined?pick(archive,this.rand):byId(type);
+    this.traces=sample(this.type,df.limit,this.rand);
+    const eligible=l.rooms.filter(r=>r.id!==l.entry.id);
+    this.home=home??pick(eligible,this.rand).id;
+    const base=l.rooms[this.home];
+    this.g={...at(base),line:1,v:1,yaw:0,destination:null,path:[],nextRoam:4,nextAction:4,nextEvent:17,
+      nextHunt:df.setup,blocked:0,stunned:0,nextEar:0,chase:null,until:0,repath:0,age:0,ageTime:0,copy:7,
+      nextCopy:30,nextStep:0,prey:pick(team,this.rand).id,mood:0,nextMood:0,candles:0,count:0,shut:null};
+    this.temperatures=l.rooms.map(r=>r.id===this.home?2.7:13+this.rand()*4);
+    const keyRoom=pick(eligible.filter(r=>r.id!==this.home),this.rand);
+    const goals=['emf',pick(['image','sight'],this.rand),pick(this.type.id===1?['escape','sage','ward']:['salt','escape','sage','ward'],this.rand)];
+    this.usedProps=new Set();
+    this.s={map,mode,time:0,phase:'field',phaseUntil:0,power:mode===0,lights:l.rooms.map(r=>r.id===l.entry.id),
+      open:l.doors.map(d=>d.arch||d.a===l.entry.id||d.b===l.entry.id||this.rand()<.32),key:{kind:'key',radius:1.6,x:keyRoom.x-.75,z:keyRoom.z+.68},
+      players:team.map((p,i)=>newInvestigator(p.id,p.name,{x:l.spawn.x+(i%2)*.63,z:l.spawn.z-Math.floor(i/2)*.66},df)),
+      charges:{ward:2,sage:2,salt:3,candle:3},flying:[],shape:seed%3,items:{salt:[]},marks:[],goals,done:[],signals:[],events:[],eventId:0,ritual:true,
+      figure:null,grid:null,orb:null,reports:null,hunts:0,disturbance:0,sealTime:0};
+    this.flight=new Map();setupHouse(l,this.s);
+    this.inputs={};this.teamSize=team.length;this.nextGrid=0;this.nextSweep=0;this.nextPage=0;this.manifest=0;
+    this.mimic();this.setOptics();
+  }
+  mimic(){
+    if(this.type.id===20)this.g.copy=pick([0,2,5,7,9,11,13,18,26,29],this.rand);
+  }
+  get behavior(){return this.type.id===20?this.g.copy:this.type.id}
+  get living(){return this.s.players.filter(operative)}
+  event(kind,p,detail=''){
+    const s=this.s;
+    s.events.push({id:++s.eventId,t:s.time,kind,detail,...at(p)});
+    if(s.events.length>18)s.events.shift();
+  }
+  tell(p,msg,duration=3){
+    p.notice={msg,until:this.s.time+duration};
+  }
+  announce(msg){for(const p of this.living)this.tell(p,msg)}
+  objective(key){if(!this.s.done.includes(key))this.s.done.push(key)}
+  record(p,key){
+    if(!p.seen.includes(key))p.seen.push(key);
+    if(this.s.marks.includes(key))return;
+    this.s.marks.push(key);this.announce('Зафиксировано: '+clues[key][0]+'  ·  J — журнал');
+    this.event('proof',p,key);
+  }
+  setInput(id,input={}){
+    const n=v=>Number.isFinite(v)?clamp(v,-1,1):0;
+    this.inputs[id]={x:n(input.x),z:n(input.z),run:!!input.run,crouch:!!input.crouch,
+      yaw:Number.isFinite(input.yaw)?input.yaw%(Math.PI*2):0,pitch:clamp(Number(input.pitch)||0,-1.25,1.3)};
+  }
+  action(id,act,value){
+    const s=this.s,p=s.players.find(a=>a.id===id);
+    if(!p||!operative(p)||s.phase==='end')return;
+    const input=this.inputs[id];if(input){p.yaw=input.yaw;p.pitch=input.pitch}
+    if(act==='guess'&&(value===null||byId(value))){p.choice=value;return}
+    if(act==='exit'){
+      if(s.phase!=='field')return this.tell(p,'Во время охоты выход заперт');
+      if(p.hidden!==null||distance(p,this.l.exit)>this.l.exit.radius)return this.tell(p,'Подойдите к входной двери');
+      release(this,p);p.left=true;this.event('door',p);this.checkEnd();return;
+    }
+    if(act==='select'&&Number.isInteger(value)&&value>=0&&value<10){
+      release(this,p);if(p.tool!==value){p.tool=value;p.on=value<=4;p.sample=0;p.temp=null;p.meter=1;p.reading='';this.event('switch',p)}
+      return;
+    }
+    if(act==='flash'){p.light=!p.light;this.event('switch',p);return}
+    if(act==='off'){p.stowed=false;p.on=false;p.light=false;p.sample=0;p.meter=1;this.tell(p,'Электроника выключена',1.5);return}
+    if(act==='lower'&&p.carry!==null){release(this,p);return}
+    if(act==='swing'&&p.hidden===null){
+      const hit=focus(this.l,s,p);
+      if(hit?.kind==='closet')useFixture(this,p,this.l.house.fixtures.find(f=>f.kind==='wardrobe'&&f.room===hit.id));
+      return;
+    }
+    if(act==='use'){this.interact(p);return}
+    if(act==='trigger'&&p.carry!==null){release(this,p,true);p.cool=s.time+.3;return}
+    if(p.hidden!==null)return;
+    if(act==='candle'&&p.cool<=s.time){
+      if(!s.charges.candle)return this.tell(p,'Воск закончился');
+      if(s.items.candle?.lit)return this.tell(p,'Огонь уже горит. Второй пока не нужен.');
+      const q=s.items.candle={...place(this.l,s,p),lit:true,until:s.time+90};
+      s.charges.candle--;p.cool=s.time+.45;this.event('drop',q);
+      this.tell(p,'Свеча горит. Вблизи рассудок убывает вдвое медленнее.');return;
+    }
+    if(act==='call'&&p.voice<=s.time){
+      p.voice=s.time+10;this.event('call',p);p.calm=Math.max(0,p.calm-4);
+      if(s.phase==='field'&&distance(p,this.g)<9){
+        this.g.nextAction=Math.min(this.g.nextAction,s.time+1.4);
+        this.g.nextEvent=Math.min(this.g.nextEvent,s.time+4);
+      }
+      this.tell(p,'«Кто здесь?»  ·  −4 рассудка',2);return;
+    }
+    if(act==='trigger'&&p.cool<=s.time){
+      p.cool=s.time+.32;this.tool(p);
+    }
+  }
+  interact(p){
+    const s=this.s,q=focus(this.l,s,p);
+    if(!q&&p.carry!==null)return release(this,p);
+    if(!q)return this.tell(p,'Подойдите ближе и посмотрите на предмет',1.3);
+    if(s.phase==='field'&&['light','door','box','book','key','ritual'].includes(q.kind))this.usedProps.add(q.kind+':'+q.id);
+    switch(q.kind){
+      case 'loose':take(this,p,q);break;
+      case 'tap':case 'drawer':case 'cupboard':useFixture(this,p,q);break;
+      case 'door':{
+        if(s.open[q.id]&&this.living.some(a=>Math.abs((q.alongX?a.z-q.z:a.x-q.x))<.34&&distance(a,q)<1.37))
+          return this.tell(p,'Отступите от двери');
+        if(s.open[q.id]&&s.loose.some(a=>!a.owner&&Math.abs(a.x-q.x)<q.w/2+.08&&Math.abs(a.z-q.z)<q.d/2+.08))
+          return this.tell(p,'В проёме лежит предмет',1.4);
+        s.open[q.id]=!s.open[q.id];this.event('door',q);break;
+      }
+      case 'light':{
+        s.lights[q.id]=!s.lights[q.id];this.event('switch',q);
+        if(s.lights.filter(Boolean).length>=(this.l.map.medium?9:10)){
+          s.power=false;s.lights.fill(false);this.event('breaker',q);this.announce('Перегрузка. Щиток: '+this.l.rooms[this.l.map.box].name);
+        }else if(!s.power)this.tell(p,'Нет питания. Щиток: '+this.l.rooms[this.l.map.box].name);
+        break;
+      }
+      case 'box':s.power=!s.power;this.event('breaker',q);this.announce(s.power?'Питание восстановлено':'Питание отключено');break;
+      case 'closet':
+        release(this,p);
+        s.fittings[this.l.house.fixtures.find(f=>f.kind==='wardrobe'&&f.room===q.id).id]=false;
+        p.hidden=q.id;this.event('door',p);this.tell(p,powered(p)?'В укрытии. X — отключить электронику':'В укрытии. E — выйти');break;
+      case 'out':p.hidden=null;this.event('door',p);break;
+      case 'key':s.key=null;this.objective('key');this.event('proof',q);this.announce('Ключ архива найден');break;
+      case 'ritual':
+        if(!s.ritual||s.phase!=='field')return this.tell(p,'Магнитная лента пуста');
+        s.ritual=false;p.calm=clamp(p.calm-24,0,100);
+        this.event('answer',q);this.announce('Плёнка: «'+this.l.rooms[this.home].name+'».  −24 рассудка');
+        this.g.nextEvent=s.time+3;this.g.nextAction=s.time+.4;break;
+      case 'book':
+        if(q.written){this.record(p,'w');this.tell(p,'«НЕ ОТВЕЧАЙ ЕМУ»  ·  Письмо в журнале')}
+        else this.tell(p,'Пока пусто. Дайте планшету полежать.');break;
+      case 'exit':this.tell(p,'Отметьте версию в журнале и подтвердите выезд.');break;
+    }
+  }
+  tool(p){
+    const s=this.s,g=this.g,l=this.l,t=s.time,item=s.items,room=l.roomAt(p);
+    if(p.tool<=4)p.on=true;
+    switch(p.tool){
+      case 0:if(p.sample<=t){p.sample=t+1.5;p.temp=null;this.event('switch',p)}break;
+      case 1:case 2:this.tell(p,p.tool===1?'Измерение непрерывно. Ищите недавний стук.':'Ищите ладонь на выключателе после щелчка.',2);break;
+      case 3:{
+        if(p.radio>t)return;
+        p.radio=t+2.5;p.reading='ШУМ';this.event('radio',p);
+        if(lit(s,room))return this.tell(p,'Слишком светло. Выключите потолочный свет.');
+        if(s.phase==='field'&&this.traces.includes('r')&&distance(p,g)<4&&l.clear(p,g,s.open)&&this.rand()<.7){
+          p.reading=this.behavior===22&&distance(p,g)<1&&this.rand()<1/3?'ДЫХАНИЕ':pick(['РЯДОМ','СЛЫШУ','УХОДИ'],this.rand);
+          this.event('answer',g);this.record(p,'r');if(this.behavior===21)p.cursed=true;
+        }else this.tell(p,'Только шум. Смените позицию или повторите.',2);break;
+      }
+      case 4:{
+        if(!p.film)return this.tell(p,'Плёнка кончилась. Ночное зрение доступно.');
+        p.film--;p.shot=t+.28;this.event('camera',p);
+        if(s.figure&&s.figure.visible&&watched(l,s,p,s.figure,9,.73)){
+          this.objective('image');this.tell(p,'Явление на плёнке');
+          if(this.behavior===2&&s.phase==='field'){this.manifest=0;s.figure=null}
+        }else this.tell(p,'Кадр без явления  ·  осталось '+p.film,1.5);
+        break;
+      }
+      case 5:item.dots={...place(l,s,p),set:t};this.nextGrid=t+3;this.event('drop',item.dots);this.tell(p,'Сетка установлена. Наблюдайте с расстояния.');break;
+      case 6:
+        item.book={...place(l,s,p),kind:'book',radius:1.72,written:item.book?.written||false};
+        this.nextPage=t+5;this.event('drop',item.book);this.tell(p,'Планшет оставлен. E — прочесть рядом.');break;
+      case 7:
+        if(!s.charges.ward)return this.tell(p,'Печать выгорела');
+        item.ward=place(l,s,p);this.event('drop',item.ward);this.tell(p,'Печать на месте  ·  зарядов '+s.charges.ward);break;
+      case 8:
+        if(!s.charges.sage)return this.tell(p,'Полынь закончилась');
+        s.charges.sage--;this.event('sage',p);s.smoke={...at(p),until:t+6};
+        this.tell(p,'Полынь тлеет  ·  осталось '+s.charges.sage);
+        this.sage();break;
+      case 9:
+        if(!s.charges.salt)return this.tell(p,'Соль закончилась');
+        s.charges.salt--;item.salt.push({...place(l,s,p),crushed:false});this.event('drop',p);this.tell(p,'Соль рассыпана  ·  осталось '+s.charges.salt);break;
+    }
+  }
+  sage(){
+    const {s,g}=this,t=s.time,id=this.behavior;
+    if(!s.smoke||s.smoke.used||s.smoke.until<=t||distance(s.smoke,g)>4)return;
+    s.smoke.used=true;this.objective('sage');
+    if(g.blocked<=t)g.blocked=t+(id===0?180:id===9?60:90);
+    if(s.phase!=='field'){
+      g.stunned=t+(id===21?7:id===25?[5,4,6][g.mood]:5);g.chase=null;g.path=[];g.nextRoam=0;
+      this.announce('Он потерял след. Уходите.');
+    }
+  }
+  walk(p,dt){
+    const i=this.inputs[p.id]||{},l=this.l,s=this.s;
+    p.yaw=i.yaw??p.yaw;p.pitch=i.pitch??p.pitch;
+    let x=i.x||0,z=i.z||0;
+    const mag=Math.hypot(x,z);if(mag>1){x/=mag;z/=mag}
+    p.crouch=!!i.crouch;
+    const before=at(p),canMove=p.hidden===null&&mag>.01;
+    stamina(p,canMove&&i.run&&!p.crouch,dt);
+    if(canMove){
+      const a=Math.sin(p.yaw),b=Math.cos(p.yaw),v=(p.crouch?.94:p.run?3:1.6)*dt;
+      move(l,p,(x*b+z*a)*v,(x*a-z*b)*v,s.open,s);
+    }
+    const diff=distance(before,p);p.moving=diff>.0001;
+    if(Math.floor(p.distance/.85)!==Math.floor((p.distance+diff)/.85))this.event('step',p,p.crouch?'soft':p.run?'run':'');
+    p.distance+=diff;
+    const room=l.roomAt(p);
+    if(!p.visited.includes(room))p.visited.push(room);
+    if(!lit(s,room)){
+      const rate=l.map.medium?.08:.12;
+      const candle=s.items.candle,fire=candle?.lit&&distance(candle,p)<3&&l.clear(candle,p,s.open);
+      p.calm=clamp(p.calm-dt*rate*(this.teamSize===1?.5:1)*this.df.drain*(p.cursed?2:1)*(fire?.5:1),0,100);
+    }
+    if(p.sample>0&&p.sample<=s.time){
+      p.sample=0;p.temp=+(this.temperatures[room]+this.rand()*2).toFixed(1);
+      this.event('beep',p);
+      if(p.temp<0)this.record(p,'f');
+      p.measured=room;
+    }
+  }
+  observe(p){
+    const s=this.s,l=this.l,t=s.time;
+    if(p.hidden!==null)return;
+    if(p.tool===1&&p.on){
+      const prev=p.meter;
+      p.meter=Math.max(1,...s.signals.filter(v=>v.end>t&&distance(p,v)<4&&l.clear(p,v,s.open)).map(v=>v.strength));
+      if(p.meter>1){
+        if(prev!==p.meter)this.event('emf',p,String(p.meter));
+        this.objective('emf');if(p.meter===5)this.record(p,'e');
+      }
+    }
+    if(p.tool===2&&p.on&&s.signals.some(a=>a.print&&a.fades>t&&watched(l,s,p,a,3.4,.86)))this.record(p,'u');
+    if(p.tool===4&&p.on&&s.orb&&watched(l,s,p,s.orb,7,.72))this.record(p,'o');
+    if(s.grid&&(!s.grid.optics||p.tool===4&&p.on)&&watched(l,s,p,s.grid,7,.57))this.record(p,'d');
+    if(s.figure&&s.figure.visible&&watched(l,s,p,s.figure,8,.44)){
+      if(s.phase==='field')this.objective('sight');
+      if(!p.fright||p.fright<=t){
+        p.fright=t+9;p.calm=Math.max(0,p.calm-(this.behavior===11?16:8));this.event('fear',p);
+      }
+    }
+  }
+  blow(){
+    const {s,g}=this,q=s.items.candle;
+    if(!q?.lit)return;
+    q.lit=false;this.event('wind',q);
+    if(this.behavior===16){
+      g.candles++;
+      if(g.candles===3&&(g.blocked>s.time||s.phase!=='field'))g.candles=0;
+    }
+  }
+  disturb(source=null){
+    const s=this.s,t=s.time,l=this.l,room=source||l.rooms[l.roomAt(this.g)],q=room.switch;
+    if(this.behavior===8&&this.living.some(p=>l.roomAt(p)===room.id)&&this.rand()<.65)return;
+    if(!source&&s.items.candle?.lit&&distance(s.items.candle,this.g)<5&&(this.behavior===16||this.rand()<.23))this.blow();
+    const strength=this.traces.includes('e')&&this.rand()<1/3?5:(this.rand()<.4?3:2);
+    const print=this.traces.includes('u')&&(this.type.id!==19||this.rand()<.75);
+    const extra=print&&this.type.id===19&&this.rand()<1/6;
+    s.signals=s.signals.filter(a=>a.id!==room.id||a.end>t||!print);
+    s.signals.push({...at(q),id:room.id,strength,print,extra,end:t+16,fades:t+(print?120:16)});
+    if(this.behavior===6||this.rand()<.36)s.lights[room.id]=false;
+    this.event(this.rand()<.5?'knock':'glass',q);
+    s.disturbance=t+1.4;s.touched=room.id;
+    const count=this.behavior===3&&this.rand()<.5?4:1;
+    for(let i=0;i<count;i++){
+      // Ceramic insulators knock loose from the terminal strip with a short parabolic arc.
+      const angle=(i-1.5)*.42;
+      s.flying.push({x:q.x,z:q.z+.08,dx:-.92+Math.sin(angle)*1.8,dz:1.79+Math.cos(angle)*.81,at:t+i*.08});
+    }
+    if(this.behavior===17&&!source&&this.rand()<.5)this.disturb(l.rooms[pick(room.links,this.rand)]);
+  }
+  setOptics(){
+    const {s,g,l}=this,t=s.time,r=l.rooms[this.home];
+    if(this.traces.includes('o'))s.orb={x:r.x+Math.cos(t*.81)*.91,z:r.z+Math.sin(t*.68)*1.05,y:1.52+.33*Math.sin(t*1.7)};
+    if(s.grid&&s.grid.until<=t)s.grid=null;
+    const {dots,book,salt}=s.items;
+    if(s.phase==='field'){
+      if(dots&&t>this.nextGrid&&distance(g,dots)<2.5&&this.traces.includes('d')&&l.clear(g,dots,s.open)){
+        s.grid={...at(g),until:t+3.25,optics:this.type.id===14};this.nextGrid=t+9;
+      }
+      if(book&&!book.written&&t>this.nextPage&&distance(g,book)<4&&l.clear(g,book,s.open)){
+        this.nextPage=t+6;
+        if(this.traces.includes('w')&&this.rand()<.67){book.written=true;this.event('write',book)}
+      }
+    }
+    for(const trap of salt)if(!trap.crushed&&distance(trap,g)<.68&&this.behavior!==1&&!(this.behavior===25&&g.mood===1)){
+      trap.crushed=true;this.objective('salt');this.event('salt',trap);
+      if(this.behavior===25){g.mood=1;g.nextMood=t+19}
+    }
+  }
+  navigate(q,dt,speed){
+    const {g,l,s}=this,t=s.time;
+    if(q&&(g.repath<=t||!g.destination||distance(q,g.destination)>.95||!g.path.length)){
+      g.destination=at(q);g.path=route(l,g,q);g.repath=t+.42;
+    }
+    const step=g.path[0];
+    if(!step)return;
+    const dx=step.x-g.x,dz=step.z-g.z,d=Math.hypot(dx,dz);
+    if(d<.045){g.path.shift();return}
+    const walk=Math.min(d,speed*dt);
+    g.yaw=Math.atan2(dx,-dz);g.x+=dx*walk/d;g.z+=dz*walk/d;
+    if(walk>=d)g.path.shift();
+    for(const door of l.doors)if(!s.open[door.id]&&distance(door,g)<1.25){
+      s.open[door.id]=true;this.event('door',door);
+    }
+    if(this.behavior===10&&s.phase==='hunt'){
+      const near=l.doors.find(d=>!d.arch&&distance(d,g)<.64);
+      if(near)g.shut=near;
+      const d=g.shut;
+      if(d&&distance(d,g)>1.34&&this.living.every(p=>distance(p,d)>1.36)){
+        s.open[d.id]=false;g.shut=null;this.event('door',d);
+      }
+    }
+    if(t>=g.nextStep){
+      if(s.phase==='hunt'||this.manifest>t||this.rand()<.29)this.event('foot',g,this.behavior===15&&s.phase==='hunt'?'soft':'');
+      g.nextStep=t+.76/Math.max(1,speed);
+    }
+  }
+  roam(dt){
+    const {l,s,g}=this,t=s.time;
+    let q=null;
+    if(t>=g.nextRoam||(!g.path.length&&s.phase==='hunt')){
+      const anchor=l.rooms[this.home];
+      const current=l.rooms[l.roomAt(g)];
+      const spill=this.rand()<.2&&this.type.id!==14;
+      const room=s.phase==='hunt'?l.rooms[pick(current.links,this.rand)]:spill?l.rooms[pick(anchor.links,this.rand)]:anchor;
+      q={x:room.x+(this.rand()-.5)*2,z:room.z+(this.rand()-.5)*2};
+      if(!l.free(q))q=room;
+      g.nextRoam=t+(s.phase==='hunt'?4:7+this.rand()*6);
+    }
+    this.navigate(q,dt,s.phase==='hunt'?g.v:.94);
+  }
+  pressure(){
+    const s=this.s,id=this.behavior,g=this.g;
+    const threshold=id===8?35:id===9?70:id===23?clamp(75-6*g.age,15,75):id===6?lit(s,this.home)?40:60:50;
+    const active=this.living;
+    const target=active.find(p=>p.id===g.prey);
+    const calm=id===4&&target?target.calm:active.reduce((n,p)=>n+p.calm,0)/Math.max(1,active.length);
+    return {calm,threshold};
+  }
+  beginHunt(){
+    const {s,g}=this,t=s.time,id=this.behavior;
+    if(t<g.blocked||t<g.nextHunt||s.phase!=='field')return false;
+    if(id===8&&this.living.some(p=>this.l.roomAt(p)===this.l.roomAt(g)))return false;
+    if(id===16&&s.items.candle?.lit&&distance(g,s.items.candle)<4){this.blow();g.nextHunt=t+4;return false}
+    const wardRange=id===9?6:id===25?[4,2,5][g.mood]:4;
+    if(s.items.ward&&s.charges.ward>0&&distance(g,s.items.ward)<=wardRange){
+      s.charges.ward--;g.nextHunt=t+(id===9?20:25);s.sealTime=t+5;
+      this.event('burn',s.items.ward);this.objective('ward');this.announce('Печать сорвала охоту. Зарядов: '+s.charges.ward);return false;
+    }
+    g.count=this.usedProps.size;this.usedProps.clear();
+    s.phase='grace';s.phaseUntil=t+this.df.grace;s.hunts++;
+    g.path=[];g.chase=null;g.line=1;g.nextRoam=0;g.stunned=0;
+    this.manifest=0;this.event('alarm',g);
+    if(id===4&&!this.living.some(p=>p.id===g.prey))g.prey=this.living[0]?.id;
+    return true;
+  }
+  endHunt(){
+    const {s,g}=this;s.phase='field';s.phaseUntil=0;
+    g.nextHunt=s.time+(this.behavior===9?20:25);g.nextRoam=0;g.nextEvent=s.time+15;
+    g.chase=null;g.path=[];g.line=1;s.figure=null;
+    if(this.living.length)this.objective('escape');
+    this.event('release',g);this.announce('Замки открыты. Охота закончилась.');
+  }
+  hunt(dt){
+    const {s,g,l}=this,id=this.behavior,t=s.time;
+    if(s.phase==='grace'&&t>=s.phaseUntil){s.phase='hunt';s.phaseUntil=t+this.df.hunt}
+    if(s.phase==='hunt'&&t>=s.phaseUntil){this.endHunt();return}
+    if(s.phase!=='hunt'||t<g.stunned)return;
+    const live=this.living.filter(p=>id!==4||p.id===g.prey).sort((a,b)=>distance(a,g)-distance(b,g));
+    if(!live.length){this.endHunt();return}
+    const target=live.find(p=>id===22||p.hidden===null&&distance(p,g)<13&&l.clear(g,p,s.open)
+      &&(distance(p,g)<2.3||gap(g.yaw,Math.atan2(p.x-g.x,g.z-p.z))<1.55));
+    let sound=null;
+    if(g.nextEar<=t){
+      g.nextEar=t+1;
+      sound=live.find(p=>{
+        const noise=Math.max(p.moving?(p.crouch?2.5:p.run?7.5:5):0,powered(p)?7.5:0,p.voice>t+8?9:0);
+        if(!noise||distance(p,g)>noise||id===12&&distance(p,g)>2)return false;
+        if(l.clear(g,p,s.open))return true;
+        let q=g,path=0;
+        for(const r of route(l,g,p)){path+=distance(q,r);q=r}
+        return path>0&&path<=noise*1.5;
+      });
+    }
+    const signal=target||sound;
+    if(signal){
+      g.chase={...at(signal),id:signal.id,busted:signal.hidden!==null};g.until=t+4.6;
+    }else if(g.chase&&(g.until<=t||distance(g,g.chase)<.28)){g.chase=null;g.nextRoam=0}
+    g.line=clamp(g.line+dt*(target?(id===29?.075:.05):g.chase?0:-.01),1,1.65);
+    const nearest=target||live[0];
+    const tech=live.some(a=>powered(a)&&distance(a,g)<6)||s.items.dots&&distance(s.items.dots,g)<6;
+    g.v=pace(id,{temp:this.temperatures[l.roomAt(g)],dist:distance(g,nearest),seen:!!target,heard:!!g.chase,
+      line:g.line,power:s.power,nearTech:tech,moving:nearest.moving,age:g.age,prev:g.v,dt,mood:g.mood,rapid:Math.floor(t/30)%2===0,objects:g.count});
+    if(g.chase)this.navigate(g.chase,dt,g.v);
+    else if(g.noise?.until>t)this.navigate(g.noise,dt,g.v);
+    else this.roam(dt);
+    for(const p of live){
+      if(distance(g,p)>.72||!l.clear(g,p,s.open))continue;
+      if(p.hidden!==null&&!(g.chase?.id===p.id&&g.chase.busted)&&id!==22)continue;
+      release(this,p);p.dead=true;p.hidden=null;p.light=false;p.on=false;this.event('caught',p);
+      if(!this.living.length){this.checkEnd();return}
+      if(s.mode!==2||id===4){this.endHunt();return}
+      g.chase=null;g.nextRoam=0;s.phaseUntil+=6;break;
+    }
+  }
+  disconnect(id){
+    const p=this.s.players.find(a=>a.id===id);
+    if(p&&operative(p)){release(this,p);p.dead=true;p.disconnect=true;this.checkEnd()}
+  }
+  checkEnd(){
+    if(this.living.length||this.s.phase==='end')return;
+    const s=this.s,df=this.df;
+    s.phase='end';s.figure=null;s.reports={};
+    for(const p of s.players){
+      const right=p.choice===this.type.id;
+      s.reports[p.id]={actual:this.type.id,home:this.home,traces:this.traces,right,
+        ...pay({right,alive:!p.dead,goals:s.goals,done:s.done,medium:this.l.map.medium,mult:df.mult,
+          all:this.traces.every(k=>s.marks.includes(k)),foundKey:!s.key})};
+    }
+  }
+  step(dt){
+    if(this.s.phase==='end')return;
+    const {s,l,g}=this;
+    s.time+=dt;const t=s.time;
+    if(t>=g.nextCopy){this.mimic();g.nextCopy=t+30}
+    const id=this.behavior;
+    for(const p of this.living)this.walk(p,dt);
+    tickHouse(this,dt);
+    this.temperatures.forEach((v,i)=>{
+      const cold=i===this.home,rate=cold?(v>8?-.1:-.033):s.power?.025:v>10?-.1:0;
+      this.temperatures[i]=clamp(v+dt*rate,cold&&this.traces.includes('f')?-10:1,20);
+    });
+    if(id===23&&this.living.some(p=>distance(g,p)<5)){
+      g.ageTime+=dt;if(g.ageTime>32){g.age=Math.min(9,g.age+1);g.ageTime=0}
+    }
+    s.flying=s.flying.filter(q=>t-q.at<10);
+    if(s.items.candle?.lit&&s.items.candle.until<t)s.items.candle.lit=false;
+    if(g.mood&&t>=g.nextMood){g.mood=g.mood===1?2:0;g.nextMood=t+22}
+    this.sage();
+    if(s.phase==='field'){
+      this.roam(dt);
+      if(t>=g.nextAction){this.disturb();g.nextAction=t+6+this.rand()*6}
+      if(t>=g.nextEvent){
+        this.manifest=t+3.8;this.event('appear',g);g.nextEvent=t+22+this.rand()*14;
+        for(const p of this.living)if(p.hidden===null&&distance(p,g)<7)p.calm=Math.max(0,p.calm-3);
+        if(this.rand()<.35)s.lights[l.roomAt(g)]=false;
+      }
+      if(t>g.nextHunt&&t>g.blocked&&t>this.nextSweep){
+        this.nextSweep=t+4;
+        const {calm,threshold}=this.pressure();
+        if(id===16&&g.candles>=3){g.candles=0;this.beginHunt()}
+        else if(calm<=threshold&&this.rand()<.58)this.beginHunt();
+      }
+    }else this.hunt(dt);
+    if(s.phase==='end')return;
+    s.signals=s.signals.filter(q=>q.fades>t);
+    this.setOptics();
+    if(s.phase!=='field'||this.manifest>t){
+      const [span,period]=id===2?[.187,1.546]:id===11?[.37308,.455]:id===22?[.25231,.455]:[.187,.599];
+      s.figure={...at(g),yaw:g.yaw,visible:s.phase!=='hunt'||t%period<span,stunned:t<g.stunned};
+    }else s.figure=null;
+    for(const p of this.living)this.observe(p);
+  }
+}

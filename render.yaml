@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: phasmofun
+    runtime: node
+    plan: free
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev --ignore-scripts --no-audit --no-fund && npm run build
+    startCommand: node server.js --serve
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production

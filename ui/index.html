@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101613">
+<title>Мёртвый эфир · Радиоархив</title>
+<link rel="icon" href="./wave.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="Трёхмерная сцена расследования"></canvas>
+<div id="shade"></div>
+<main id="screen"><div class="splash"><img src="./wave.svg" width="68" alt=""> Настройка частоты…</div></main>
+<div id="hud" hidden>
+  <div id="location"></div><div id="clock"></div>
+  <div id="phase" role="status"></div>
+  <div id="lens"></div><div id="slats" hidden></div><div id="aim"></div>
+  <div id="notice" role="status"></div><div id="prompt"></div>
+  <div id="vitals"></div><div id="belt"></div><div id="readout"></div>
+  <div id="hints"></div><div id="flash"></div>
+</div>
+<div id="touch" hidden>
+  <div id="look"></div><div id="pad"><i></i></div>
+  <div class="touch-tools"><button data-touch="pause">Ⅱ</button><button data-touch="journal">Журнал</button>
+  <button data-touch="flash">Свет</button><button data-touch="off">Выкл</button></div>
+  <div class="touch-move"><button data-touch="run">Бег</button><button data-touch="crouch">Сесть</button></div>
+  <div class="touch-actions"><button data-touch="prev">‹</button><button data-touch="next">›</button>
+  <button id="contextAction" data-touch="context" hidden>Шкаф</button><button data-touch="use">E</button><button id="touchTrigger" data-touch="trigger">Прибор</button></div>
+</div>
+<div id="panel" hidden></div>
+<output id="renderStatus" hidden aria-live="polite"></output>
+<noscript>Для запуска игры включите JavaScript.</noscript>
+<script type="module" src="./main.js"></script>
+</body></html>

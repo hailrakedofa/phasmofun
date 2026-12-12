@@ -1,0 +1,275 @@
+import {mapSvg,mapPage} from './plan.js';
+import {cargo} from '../game/house.js';
+export {mapSvg,mapStatus} from './plan.js';
+import {clues,gear,archive,byId,assignments,difficulty,fits} from '../game/rules.js';
+import {level,maps,size} from '../game/map.js';
+import {lit,powered} from '../game/field.js';
+export const esc=text=>String(text).replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[k]);
+export const two=n=>String(Math.floor(n)).padStart(2,'0');
+export const time=t=>two(t/60)+':'+two(t%60);
+const glyphs={
+  arrow:'M4 12h16m-6-6 6 6-6 6',right:'m9 5 7 7-7 7',
+  map:'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15',
+  meter:'M3 18v-3m5 3v-6m5 6V9m5 9V5',
+  book:'M12 6q-5-4-10-2v15q5-2 10 2 5-4 10-2V4q-5-2-10 2v15',
+  prefs:'M3 6h6m4 0h8M3 18h11m4 0h3M3 12h2m4 0h12M9 4h4v4H9zM5 10h4v4H5zM14 16h4v4h-4z',
+  people:'M4 21v-3a6 6 0 0112 0v3M10 11a4 4 0 110-8 4 4 0 010 8M16 4a4 4 0 010 7m2 3q4 2 3 7',
+  wave:'M1 12h3l2-6 3 13 3-16 3 17 3-13 2 5h3'
+};
+export const icon=k=>'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="'+glyphs[k]+'"/></svg>';
+export const btn=(a,text,cl='')=>'<button type="button" data-act="'+a+'" class="btn '+cl+'">'+text+'</button>';
+export function dialog(title,content,foot='',wide=false,tabs='',close=true){
+  return '<section class="dialog '+(wide?'wide':'')+'" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><div class="top"><h2>'+title+'</h2>'+
+    (close?'<button data-act="close" class="close" aria-label="Закрыть">ESC ×</button>':'')+'</div>'+tabs+'<div class="inner">'+content+'</div>'+
+    (foot?'<div class="bottom">'+foot+'</div>':'')+'</section>';
+}
+export function home(map,mode,prof,soloOnly=false){
+  const m=maps[map],d=difficulty[mode],rank=1+Math.floor(prof.xp/500);
+  return `<section class="shell">
+    <header class="bar">
+      <div class="brand"><img src="./wave.svg" alt="">Полевой радиоархив</div>
+      <div class="row"><span class="thin">Ранг ${two(rank)} · ${prof.xp} XP</span><button data-act="settings" aria-label="Настройки">${icon('prefs')} <span class="settingsText">Настройки</span></button></div>
+    </header>
+    <div class="title">
+      <div class="title-block">
+        <div class="case-id"><i></i>Дело № ${String(prof.count+1).padStart(3,'0')}<span></span>${m.time}</div>
+        <h1>Мёртвый <span>эфир</span></h1>
+      </div>
+      <div class="route">
+        <button class="pick" data-act="maps"><span class="label">Объект</span><b>${m.name}</b>${icon('right')}</button>
+        <button class="pick" data-act="modes"><span class="label">Сложность</span><b>${d.name} <span class="thin mono">×${d.mult}</span></b>${icon('right')}</button>
+        <p>${m.lore}</p>
+      </div>
+      <div class="btns">${btn('start','Начать дело '+icon('arrow'),'main')}${soloOnly?'':btn('network',icon('people')+' Группа')}</div>
+    </div>
+    <footer class="foot"><div class="row"><button data-act="guide">${icon('book')} Как играть</button><button data-act="stats">Архив дел</button></div>
+    <span class="stamp">${m.place} &nbsp; / &nbsp; ${m.weather} &nbsp; / &nbsp; ${m.year}</span></footer>
+  </section>`;
+}
+// Line icons share silhouettes with the physical equipment; the numbered shortcuts never move.
+const instruments=[
+  'M10 4a2 2 0 014 0v9a4 4 0 11-4 0zM12 8v9M17 6h3m-3 4h2',
+  'M5 4h14v16H5zM8 7v2m4-2v2m4-2v2M8 14h8m-8 3h5',
+  'M8 2h8l1 4-2 4v11H9V10L7 6zM8 6h8M9 10h6m-4 4h2',
+  'M6 9h12v13H6zM9 3v6m6-2v2M9 12h6m-6 4h1m2 0h1m2 0h1m-7 3h4',
+  'M3 6h12v13H3zM15 11l6-4v11l-6-4M6 10h5',
+  'M3 11h18v8H3zM8 11V8a4 4 0 018 0v3M7 15h1m4 0h5',
+  'M12 6q-5-3-10-2v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15',
+  'M12 2l9 6-3 11H6L3 8zM12 2v18M3 8l15 11M6 19L21 8',
+  'M8 6l4 14 4-14-4 2zM8 13h8M10 4L8 2m6 2 2-2',
+  'M8 5h8l1 4v12H7V9zM8 9h8M9 2h6m-5 12h4m-4 3h4'
+];
+export const belt=selected=>gear.map(([name],i)=>'<span title="'+name+'" class="'+(selected===i?'sel':'')+'"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="'+instruments[i]+'"/></svg>'+(i+1)%10+'</span>').join('');
+export function mapPicker(map){
+  return dialog('Выберите объект',maps.map((m,i)=>`<button class="choice ${map===i?'selected':''}" data-act="map:${i}" aria-pressed="${map===i}"><span class="map-icon">${mapSvg(level(i))}</span>
+    <span><h3>${m.name}</h3><p>${m.place}</p><small>${m.weather} · ${m.names.length} комнат · ${m.year}</small></span></button>`).join(''));
+}
+export function modePicker(mode){
+  return dialog('Условия дела',difficulty.map((d,i)=>`<button class="choice ${mode===i?'selected':''}" data-act="mode:${i}" aria-pressed="${mode===i}">
+    <span class="mult">×${d.mult}</span><span><h3>${d.name}</h3><p>${d.desc}</p><small>Улик: ${d.limit} · Подготовка: ${d.setup} с · Фора: ${d.grace} с</small></span></button>`).join(''));
+}
+export function settings(opt){
+  const sliders=[['volume','Громкость',0,1,.05],['brightness','Яркость',.65,1.7,.01],['sensitivity','Чувствительность',.25,2.5,.05],['fov','Угол обзора',55,92,1]];
+  const toggles=[['soft','Меньше вспышек и тряски'],['fps','Показывать FPS'],['tutorial','Полевые подсказки'],['touch','Экранное управление']];
+  const row=(label,el)=>'<label class="control"><span>'+label+'</span>'+el+'</label>';
+  return dialog('Настройки','<div class="eyebrow">Звук и камера</div>'+sliders.map(([key,name,min,max,step])=>row(name,`<div><input aria-label="${name}" data-opt="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${opt[key]}"><output>${opt[key]}</output></div>`)).join('')+
+   row('Графика',`<select aria-label="Графика" data-opt="render">${[['auto','Авто'],['high','Высокое'],['low','Экономное']].map(([v,n])=>'<option value="'+v+'" '+(opt.render===v?'selected':'')+'>'+n+'</option>').join('')}</select>`)+
+   '<div class="eyebrow group-heading">Комфорт</div>'+toggles.map(([key,name])=>row(name,'<input type="checkbox" data-opt="'+key+'" '+(opt[key]?'checked':'')+'>')).join(''),
+   '<small>Экономный режим: без динамических теней. Качество текстур изменится после обновления вкладки.</small>'+btn('close','Готово','main'));
+}
+const basics=`<h3>Вернитесь с версией</h3>
+<p>Найдите источник помех, подтвердите улики и выберите сущность в журнале. Чтобы закончить дело, подойдите к двери под зелёной табличкой «Выход» в первой комнате и нажмите E.</p>
+<div class="divider"></div><h3>Первая проверка</h3>
+<p>Начните с термометра: зайдите в комнату и нажмите левую кнопку мыши. Замер занимает 1,5 секунды. В холодной комнате положите планшет (7) и сетку (6). Загляните в оптику (5), послушайте радио (4) при выключенном потолочном свете.</p>
+<p>Измеритель ЭМП (2) реагирует на недавний стук. УФ-след (3) ищите на выключателе справа от центра северной стены. Пропущенная улика ничего не доказывает.</p>
+<div class="divider"></div><h3>Если закрылись замки</h3>
+<p>Бегите за угол, нажмите X, чтобы полностью погасить электронику, и спрячьтесь в шкафу через E. Не бегите к выходу до отбоя. Всевидящий находит даже в укрытии: медленно обводите его вокруг комнат.</p>
+<p>Свет в комнате сохраняет рассудок. Щиток, укрытия и опасная архивная лента отмечены на плане. Печать (8) предотвращает охоту поблизости, полынь (9) сбивает погоню, соль (0) помогает узнать путь.</p>`;
+const controls=[['W A S D','Движение'],['Мышь / стрелки','Осмотр. Без захвата мыши зажмите правую кнопку и тяните.'],['Shift / C','Бег / присесть'],['E','Дверь, выключатель, укрытие или другой предмет рядом'],['E / R','E — взять предмет, открыть ящик, кран или дверцы. R — опустить предмет или открыть шкаф.'],['ЛКМ с вещью','Бросить в направлении взгляда. Звук удара слышен и другим.'],['F / X','Фонарь / погасить всю электронику'],['1–0 / колесо','Выбрать оборудование'],['ЛКМ / пробел','Использовать или включить прибор'],['G','Поставить свечу (3 на группу) · свет сокращает потерю рассудка вдвое'],['Q','Позвать сущность за 4 единицы рассудка'],['J / M / Tab','Журнал / план / снаряжение'],['Esc / P','Пауза. В группе время идёт дальше.']];
+const keyGuide=()=>controls.map(([k,txt])=>'<div class="check"><kbd>'+k+'</kbd><span>'+txt+'</span></div>').join('');
+export function guide(){
+  return dialog('Памятка оператора','<div class="board"><div>'+basics+'</div><div><h3>Управление</h3>'+keyGuide()+'<p class="note">На сенсорном экране двигайте обзор справа, ходите кругом слева. Настройки позволяют включить экранные кнопки вручную.</p></div></div>',
+    '<small>Микрофон не нужен. Для направления звука лучше наушники.</small>'+btn('close','Понятно','main'),true);
+}
+export function lobbyForm(name,error='',code='',remote=false){
+  const invited=!!code;
+  return dialog(invited?'Приглашение в группу':'Игра в группе',`<p>${remote?'До четырёх участников. Поделитесь ссылкой на группу до старта дела.':'Сейчас сервер работает на этом компьютере. Для игры с другом через интернет откройте размещённую HTTPS-версию у обоих игроков.'}</p>
+    <div class="divider"></div><label class="stack">Позывной<input id="nick" type="text" value="${esc(name)}" maxlength="16" autocomplete="off"></label>
+    <div class="divider"></div><label for="roomCode" class="eyebrow">Код группы</label>
+    <div class="btns"><input id="roomCode" type="text" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="22" autocomplete="off">${btn('join','Войти',invited?'main':'')}</div>
+    <p class="note error" role="alert">${esc(error)}</p>`,
+    '<small>Объект и сложность выбирает ведущий в меню.</small>'+btn('make','Создать группу',invited?'':'main'));
+}
+export function lobby(r,uid,invite='',remote=false){
+  return dialog('Сбор группы',`<div class="eyebrow">${maps[r.map].name} · ${difficulty[r.mode].name} · ${r.team.length} / 4</div>
+    <div class="invite-code">${r.code.match(/.{1,4}/g).join(' ')}</div>
+    <label class="stack">${remote?'Приватная ссылка-приглашение':'Локальная ссылка · только этот компьютер'}<input id="inviteLink" type="text" readonly value="${esc(invite)}"></label>
+    <div class="btns">${btn('copy','Копировать ссылку')}<small id="copyResult" role="status"></small></div>
+    <p class="note">${remote?'Участник со ссылкой сможет войти до начала выезда. Передайте её только друзьям.':'Откройте ссылку в другом окне. Через интернет адрес 127.0.0.1 не откроется.'}</p>
+    <div class="divider"></div>
+    ${r.team.map(a=>'<div class="check">'+icon('people')+esc(a.name)+(a.id===uid?' · вы':'')+(a.id===r.host?' · ведущий':'')+(a.online===false?' · нет связи':'')+'</div>').join('')}
+    <p class="note">Улики и цели общие. Версия и выезд у каждого свои. В группе паузы нет.</p>`,
+    btn('leave','Покинуть')+(r.host===uid?btn('launch','Начать дело','main'):'<small>Ждём ведущего</small>'),false,'',false);
+}
+export function briefing(l,mode,goals){
+  const m=l.map,d=difficulty[mode];
+  return dialog('Дело № 0'+(maps.indexOf(m)+1)+'  /  '+m.name,`<div class="board"><div>${mapSvg(l,{open:l.doors.map(a=>a.arch),power:false,players:[],items:{},ritual:true})}
+    <small>У — шкаф · Щ — щиток · Л — лента · К — кран</small></div>
+    <div><p class="eyebrow">${m.time} · ${m.weather} · ${d.name}</p><div class="divider"></div>
+    <h3>Найдите источник</h3><p>Проверьте комнаты термометром (ЛКМ). В самой холодной комнате ищите улики. Выберите версию в журнале J и вернитесь к выходу.</p>
+    <div class="divider"></div><h3>Дополнительные цели</h3>${goals.map(k=>'<div class="check">○ '+assignments[k][0]+'</div>').join('')}</div></div>`,
+    '<small>WASD — идти · E — действие · X — погасить приборы · Esc — пауза</small>'+btn('enter','Войти '+icon('arrow'),'main'),true,'',false);
+}
+export const pages=[[0,'Улики'],[5,'Сущности'],[1,'Карта'],[3,'Дело'],[2,'Приборы'],[4,'Клавиши']];
+export function flip(tab,dir){
+  const page=pages.findIndex(v=>v[0]===tab);
+  return pages[(page+dir+pages.length)%pages.length][0];
+}
+const stamp=(n)=>String(n).padStart(2,'0');
+const numbers=new Map(archive.map((a,i)=>[a.id,stamp(i+1)]));
+const alphabet=[...archive].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+function fitNote(t,marks,limit){
+  if(!t)return '';
+  if(fits(t,marks,limit))return 'Совпадает с отметками';
+  for(const [k,v] of Object.entries(marks)){
+    if(v===1&&!t.set.includes(k)&&!(t.id===20&&k==='o'))return 'Не оставляет: '+clues[k][0];
+    if(v===-1&&((limit===3&&t.set.includes(k))||t.must===k||t.id===20&&k==='o'))return 'Ожидается: '+clues[k][0];
+  }
+  return 'Не совпадает с набором улик';
+}
+function evidence(s,marks,chosen,pool,opt){
+  const df=difficulty[s.mode],selected=byId(chosen),note=clues[opt.clue||'f'];
+  const rows=Object.entries(clues).map(([key,[label,desc]])=>{
+    const mark=marks[key]||0,registered=s.marks.includes(key);
+    const choices=[[1,'✓','Получена'],[-1,'×','Исключена'],[0,'?','Неизвестна']];
+    return `<div class="trace-line ${mark===1?'positive':mark===-1?'negative':''}">
+      <button class="trace-name" data-act="mark:${key}" title="${esc(desc)}" aria-label="${label}. ${choices.find(i=>i[0]===mark)[2]}. Сменить отметку">${label}${registered?'<i>факт</i>':''}</button>
+      ${choices.map(([v,text,name])=>'<button class="trace-toggle" data-act="trace:'+key+':'+v+'" aria-pressed="'+(v===mark)+'" aria-label="'+label+' · '+name+'" title="'+name+'">'+text+'</button>').join('')}
+    </div>`;
+  }).join('');
+  return `<div class="spread-pages">
+    <section>
+      <div class="folio-kicker">Наблюдения · подтверждено ${s.marks.length}</div>
+      <header class="page-head"><h3>Улики</h3><button data-act="resetMarks">Вернуть факты</button></header>
+      <div class="trace-list">${rows}</div>
+      <p class="folio-note">✓ Есть &nbsp; × Исключена &nbsp; ? Неизвестна</p>
+      <p class="trace-tip"><b>${note[0]}.</b> ${note[1]}</p>
+      <p class="folio-note">Обычных улик: ${df.limit}. ${df.limit===2?'Одна скрыта. ':''}У Подголоска возможен дополнительный огонёк.</p>
+    </section>
+    <section>
+      <div class="folio-kicker">Реестр · ${df.name}</div>
+      <header class="page-head"><h3>Подходят ${pool.length} / ${archive.length}</h3><button data-act="filter" aria-pressed="${!!opt.filter}">${opt.filter?'Все имена':'Только возможные'}</button></header>
+      ${!pool.length?'<p class="conflict">Нет совпадений. Проверьте исключения или верните подтверждённые факты.</p>':''}
+      <div class="names-grid">${alphabet.filter(t=>!opt.filter||pool.includes(t)).map(t=>`<button data-act="guess:${t.id}" aria-pressed="${chosen===t.id}" class="${pool.includes(t)?'':'ruled-out'}" title="Записать версию: ${t.name}"><i>${numbers.get(t.id)}</i><span>${t.name}</span></button>`).join('')}</div>
+      <div class="hypothesis">
+        ${selected?`<div><b>${selected.name}</b><p class="${pool.includes(selected)?'':'conflict'}">${fitNote(selected,marks,df.limit)}</p></div><button data-act="file:${selected.id}">Досье ↗</button>`:
+          '<p>Нажмите имя, чтобы записать версию. Перед выездом её можно изменить.</p><button data-act="tab:5">Досье ↗</button>'}
+      </div>
+    </section>
+  </div>`;
+}
+function dossier(s,marks,chosen,pool,opt){
+  const entries=opt.filter&&pool.length?alphabet.filter(t=>pool.includes(t)):alphabet;
+  const t=entries.find(v=>v.id===(opt.file??chosen))||entries[0],n=entries.indexOf(t);
+  const adjacent=dir=>entries[(n+dir+entries.length)%entries.length].id;
+  return `<div class="spread-pages profiles">
+    <section class="directory">
+      <div class="folio-kicker">Реестр явлений · А — Я</div>
+      <header class="page-head"><h3>Сущности</h3><button data-act="filter" aria-pressed="${!!opt.filter}">${opt.filter?'Все имена':'Только возможные'}</button></header>
+      <div class="names-grid">${entries.map(a=>`<button data-act="file:${a.id}" aria-pressed="${t.id===a.id}" class="${pool.includes(a)?'':'ruled-out'}"><i>${numbers.get(a.id)}</i><span>${a.name}</span></button>`).join('')}</div>
+      ${pool.length?'':'<p class="conflict">Нет совпадений. Показан полный архив.</p>'}
+    </section>
+    <article class="file-page">
+      <div class="folio-kicker">Карточка № ${numbers.get(t.id)} · Полевой радиоархив</div>
+      <header class="page-head"><h3>${t.name}</h3><div><button data-act="file:${adjacent(-1)}" aria-label="Предыдущее досье">←</button><button data-act="file:${adjacent(1)}" aria-label="Следующее досье">→</button></div></header>
+      <p class="file-note">${t.note}</p>
+      <h4>Что проверять</h4>
+      ${[...t.set+(t.id===20?'o':'')].map(k=>`<p class="file-proof"><i>${marks[k]===1?'✓':marks[k]===-1?'×':'?'}</i><span><b>${clues[k][0]}</b>${k===t.must?' · обязательная':t.id===20&&k==='o'?' · дополнительная':''}<small>${clues[k][1]}</small></span></p>`).join('')}
+      <div class="hypothesis"><p class="${pool.includes(t)?'':'conflict'}">${fitNote(t,marks,difficulty[s.mode].limit)}</p><button data-act="guess:${t.id}" aria-pressed="${chosen===t.id}">${chosen===t.id?'✓ Выбрана · снять':'Записать версию'}</button></div>
+    </article>
+  </div>`;
+}
+export function casePage(l,s,p,chosen,opt){
+  const df=difficulty[s.mode];
+  return `<div class="spread-pages">
+    <section><div class="folio-kicker">Выезд · ${df.name} ×${df.mult}</div><header class="page-head"><h3>${l.map.name}</h3><b>${time(s.time)}</b></header>
+      <p>${l.map.lore}</p>
+      <h4>Цели</h4>
+      ${[...s.goals,'key'].map(k=>'<div class="case-line '+(s.done.includes(k)?'done':'')+'"><span>'+(s.done.includes(k)?'✓':'○')+' '+assignments[k][0]+'</span><b>+'+(k==='key'&&l.map.medium?35:assignments[k][1])+'</b></div>').join('')}
+      <p class="folio-note">Ищите золотистый ключ на полу. Полный отчёт требует правильной версии, всех улик, заданий и ключа.</p>
+      <div class="hypothesis"><p>Версия: <b>${byId(chosen)?.name||'не выбрана'}</b></p><button data-act="tab:0">Сверить ↗</button></div>
+    </section>
+    <section><div class="folio-kicker">Группа · Охот: ${s.hunts}</div><header class="page-head"><h3>Операторы</h3><button data-act="tab:1">Карта ↗</button></header>
+      ${s.players.map((a,i)=>'<div class="case-line"><span>'+(i+1)+'. '+esc(a.name)+(a.id===p.id?' · вы':'')+'</span><b>'+(a.left?'Вышел':a.dead?'Потерян':a.disconnect?'Нет связи':Math.ceil(a.calm)+'% · '+l.rooms[l.roomAt(a)].name)+'</b></div>').join('')}
+      <p class="folio-note">Свечи: ${s.charges.candle} · Соль: ${s.charges.salt} · Полынь: ${s.charges.sage}</p>
+      <label for="fieldNote"><h4>Мои записи</h4></label>
+      <textarea id="fieldNote" maxlength="600" rows="5" placeholder="Время стука, реакция на соль, показания…">${esc(opt.note||'')}</textarea>
+      <p class="folio-note">Только для этого выезда. Записи не отправляются группе.</p>
+    </section>
+  </div>`;
+}
+export function journal(l,s,p,marks,tab,chosen,net,opt={}){
+  const pool=archive.filter(t=>fits(t,marks,difficulty[s.mode].limit)),i=pages.findIndex(v=>v[0]===tab);
+  let body='';
+  if(tab===0)body=evidence(s,marks,chosen,pool,opt);
+  if(tab===1)body=mapPage(l,s,p,opt);
+  if(tab===2)body='<div class="page-head"><h3>Снаряжение</h3><div><button data-act="candle">Свеча · G · '+s.charges.candle+'</button><button data-act="call">Позвать · Q · −4</button></div></div><div class="equipment">'+gear.map(([title,action,desc],j)=>`<button class="${p.tool===j?'selected':''}" data-act="tool:${j}" aria-pressed="${p.tool===j}"><kbd>${(j+1)%10}</kbd> ${title} <p>${desc}</p></button>`).join('')+'</div>';
+  if(tab===3)body=casePage(l,s,p,chosen,opt);
+  if(tab===4)body='<div class="page-head"><h3>Управление</h3></div><div class="keys-list">'+keyGuide()+'</div>';
+  if(tab===5)body=dossier(s,marks,chosen,pool,opt);
+  return `<section class="dialog folio ${opt.soft?'soft':''}" role="dialog" aria-modal="true" aria-label="Полевой журнал">
+    <nav class="file-tabs" aria-label="Разделы журнала">${pages.map(([id,name])=>'<button aria-pressed="'+(id===tab)+'" data-act="tab:'+id+'">'+name+'</button>').join('')}<button class="close" data-act="close" aria-label="Закрыть журнал">Esc ×</button></nav>
+    <div class="inner leaf-${tab}">${body}</div>
+    <footer class="folio-foot"><div><button data-act="turn:-1" aria-label="Предыдущий раздел">←</button><span>${stamp(i+1)} / 06</span><button data-act="turn:1" aria-label="Следующий раздел">→</button></div>
+      <span class="clock-flag">${net?'Время идёт':'Пауза'}</span>
+      <span class="verdict" aria-live="polite">Версия: <b>${byId(chosen)?.name||'—'}</b></span>
+      <button data-act="resume">Вернуться</button>
+    </footer>
+  </section>`;
+}
+export function report(l,s,p){
+  const r=s.reports[p.id],a=byId(r.actual),name=byId(p.choice)?.name||'Без версии';
+  const result=p.dead?'Связь потеряна':r.perfect?'Полный отчёт':r.right?'Версия подтверждена':'Источник не опознан';
+  return dialog(result,`<p class="eyebrow">${l.map.name} · ${time(s.time)} · Охот: ${s.hunts}</p><div class="divider"></div>
+    <div class="card"><h3>${a.name} · ${l.rooms[r.home].name}</h3><p>${a.note}</p>
+    <small>${r.traces.map(k=>(s.marks.includes(k)?'✓ ':'○ ')+clues[k][0]).join(' · ')}</small></div>
+    <p class="note">Ваша версия: ${name}. ${p.dead?'Награда за выезд потеряна.':''}</p><div class="divider"></div>
+    <div class="ledger"><span>Опознание</span><b>${r.main}</b><span>Дополнительные цели</span><b>${r.extra}</b><span>Премия за дело</span><b>${r.bonus}</b>
+    <span>Множитель</span><b>×${difficulty[s.mode].mult}</b><span>Ключ архива</span><b>${r.key}</b></div>
+    <div class="divider"></div><div class="spread"><span>Зачислено</span><b class="totals">${r.xp} XP</b></div>`,
+    btn('home','В архив')+btn('retry','Новое дело соло','main'),false,'',false);
+}
+export function stats(prof){
+  const row=(name,n)=>'<span>'+name+'</span><b>'+n+'</b>';
+  return dialog('Архив дел','<div class="ledger">'+row('Ранг',1+Math.floor(prof.xp/500))+row('Опыт',prof.xp+' XP')+row('Завершено',prof.count)+row('Верных опознаний с выездом',prof.wins)+row('Потеряно операторов',prof.deaths)+row('Полных отчётов',prof.perfect)+'</div><div class="divider"></div>'+
+    (prof.history.length?prof.history.map(v=>'<div class="check">'+esc(v.name)+'<span class="mono">'+esc(v.result)+'</span></div>').join(''):'<p>Здесь появятся результаты ваших экспедиций.</p>')+
+    '<p class="note">До следующего ранга: '+(500-prof.xp%500)+' XP. Прогресс хранится в этом браузере.</p>');
+}
+export function prompt(q,s,p){
+  if(!q)return p?.carry!=null?'<kbd>R</kbd> Опустить · ЛКМ бросить':'';
+  if(q.kind==='loose')return '<kbd>E</kbd> Взять · '+cargo[q.type].name;
+  if(q.kind==='closet'){
+    const f=s.wardrobes?.[q.id];
+    return '<kbd>E</kbd> Спрятаться'+(p?.carry!=null?'':' · <kbd>R</kbd> '+(s.fittings[f]?'Закрыть':'Открыть')+' шкаф');
+  }
+  if(['drawer','tap','cupboard'].includes(q.kind)){
+    const state=s.fittings[q.id],what=q.kind==='drawer'?'ящик':q.kind==='tap'?'кран':'тумбу';
+    return '<kbd>E</kbd> '+(state?'Закрыть ':'Открыть ')+what;
+  }
+  const words={door:s.open[q.id]?'Закрыть дверь':'Открыть дверь',light:s.lights[q.id]?'Погасить свет':'Включить свет',
+    box:s.power?'Обесточить щиток':'Подать питание',closet:'Спрятаться',out:'Покинуть укрытие',key:'Забрать ключ архива',book:'Прочитать планшет',ritual:s.ritual?'Прослушать ленту · −24 рассудка':'Лента пуста',exit:s.phase==='field'?'Выезд и отчёт':'Выход заперт'};
+  return '<kbd>E</kbd> '+words[q.kind];
+}
+export function hint(l,s,p,chosen,freeLook){
+  if(p.hidden!==null)return powered(p)?'Вас слышно. X — погасить приборы':'Не двигайтесь до отбоя';
+  if(s.phase==='grace'||s.phase==='hunt')return 'X — отключить приборы · Спрячьтесь в шкафу или разорвите видимость';
+  if(freeLook&&!p.visited.slice(1).length)return 'Зажмите правую кнопку и тяните для обзора · WASD — ходьба';
+  if(chosen!==null)return 'Вернитесь к зелёной табличке «Выход» в первой комнате';
+  if(s.marks.length>=difficulty[s.mode].limit)return 'J — выберите версию в журнале';
+  if(s.time<12)return 'WASD — ходьба · Мышь — обзор · ЛКМ — замер · E — действие';
+  if(p.tool===0&&p.temp!==null&&p.measured===l.roomAt(p)&&p.temp<6)return 'Холодно. Поставьте сетку (6) и планшет (7), затем осмотрите комнату через оптику (5).';
+  if(p.tool===0&&p.visited.length>1&&s.marks.length===0)return 'Сравните температуры в комнатах. Ищите показания ниже 6 °C.';
+  if(!s.power&&s.time<40)return 'Щиток: '+l.rooms[l.map.box].name+' · M — план';
+  if(s.time<85)return gear[p.tool][2];
+  return 'J — журнал · M — план · Tab — снаряжение';
+}
