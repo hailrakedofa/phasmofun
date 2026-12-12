@@ -8,8 +8,8 @@ import {protocol,validPacket,graceSeconds} from './game/protocol.js';
 
 const types={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',
   woff2:'font/woff2',svg:'image/svg+xml',jpg:'image/jpeg',bin:'application/octet-stream',txt:'text/plain; charset=utf-8'};
-const assets=new Set(['index.html','main.js','style.css','wave.svg','surfaces.jpg','relief.jpg','records.bin','three-LICENSE.txt','ws-LICENSE.txt','ORIGIN.txt']);
-for(const [family,weight] of [['oswald',600],['manrope',500],['ibm-plex-mono',500]]){
+const assets=new Set(['index.html','main.js','style.css','wave.svg','surfaces.jpg','relief.jpg','records.bin','folio.jpg','field-kit.bin','three-LICENSE.txt','ws-LICENSE.txt','ORIGIN.txt']);
+for(const [family,weight] of [['oswald',600],['manrope',500],['ibm-plex-mono',500],['caveat',600],['neucha',400]]){
   for(const alphabet of ['latin','cyrillic'])assets.add(family+'-'+alphabet+'-'+weight+'-normal.woff2');
   assets.add(family+'-LICENSE.txt');
 }
@@ -38,7 +38,7 @@ export function configuration(env={}){
 
 export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000*graceSeconds}={}){
   ({host,port,origin}=configuration({HOST:host,PORT:String(port),PUBLIC_ORIGIN:origin}));
-  const rooms=new Map(),now=()=>performance.now(),dist=new URL('./dist/',import.meta.url);
+  const rooms=new Map(),now=()=>performance.now(),dist=new URL('./dist/v'+protocol+'/',import.meta.url);
   await access(new URL('main.js',dist));
   const expected=req=>{
     const authority=req.headers.host;
@@ -102,7 +102,7 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
     slot.until=now()+graceMs;
     if(!r.game){roster(r);return}
     const p=r.game.s.players.find(a=>a.id===slot.id);
-    p.disconnect=true;
+    p.disconnect=true;r.game.cancel(p.id);
     r.game.setInput(p.id,{yaw:p.yaw,pitch:p.pitch});
     publish(r);
   }
@@ -114,6 +114,7 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
     send(c,{kind:'ticket',code:r.code,id:slot.id,key:slot.key});
     if(!r.game){roster(r);return}
     const p=r.game.s.players.find(a=>a.id===slot.id);
+    r.game.cancel(p.id);
     if(!p.dead)p.disconnect=false;
     send(c,{kind:'start',state:r.game.s,resumed:true});
   }
@@ -158,7 +159,10 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
       }
       if(!r.game||r.finished)return;
       if(p.kind==='input'){r.game.setInput(id,p);c.lastInput=now()}
-      if(p.kind==='action'&&--c.actions>=0)r.game.action(id,p.act,p.value);
+      if(p.kind==='action'){
+        if(p.act==='cancel'||--c.actions>=0)r.game.action(id,p.act,p.value);
+        else if(p.act==='toss')r.game.cancel(id);
+      }
     });
   });
   let frame=0;
@@ -185,7 +189,7 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
       }
       if(!r.game||r.finished||!hostOf(r))continue;
       for(const {conn,id} of r.slots)if(!conn||t-conn.lastInput>500){
-        const a=r.game.inputs[id];if(a){a.x=0;a.z=0;a.run=false}
+        r.game.cancel(id);const a=r.game.inputs[id];if(a){a.x=0;a.z=0;a.run=false}
       }
       r.game.step(1/30);
       if(frame%2===0||r.game.s.phase==='end')publish(r);

@@ -154,6 +154,17 @@ export function buildWorld(l,mat,tex){
     b.pop();
     if(!g.arch){
       const panel=new Batch();door(panel,opening-.02,year);
+      // A pocket rail and limit stops explain the sideways travel, on both sides.
+      b.push(g.x,0,g.z,ang);
+      for(const z of [-.144,.144]){
+        b.box(0,2.365,z,opening+.231,.036,.039,iron,11)
+          .box(0,2.369,z*1.11,opening+.176,.009,.009,0x8d8270,11);
+        for(const sign of [-1,1]){
+          b.box(sign*.965,2.34,z,.067,.089,.036,0x494b45,11)
+            .rod([sign*.965,2.34,z],[sign*.965,2.34,z*1.17],.013,brass,11);
+        }
+      }
+      b.pop();
       const mesh=panel.mesh(mat);mesh.rotation.y=ang;mesh.position.set(g.x,0,g.z);group.add(mesh);slides.push({mesh,g});
     }
     for(const side of [-1,1]){

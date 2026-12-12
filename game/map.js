@@ -1,3 +1,4 @@
+import {blinds,panel,inside} from './hinges.js';
 import {housePlan,houseTarget,walkClear} from './house.js';
 import {clamp,distance} from './rules.js';
 export const size=6.4, half=3.2, height=3.12, opening=1.94;
@@ -75,7 +76,10 @@ export function level(index=0){
     }
     if(map.hide.includes(id)){
       const box=region(x+2.35,z-2.54,1.22,.92);
-      props.push({...box,kind:'closet',id});solids.push(box);
+      props.push({...box,kind:'closet',id});
+      // Only the carcass is permanent: the opening and both hinged leaves are simulated.
+      solids.push(region(box.x,box.z-.425,box.w,.07));
+      for(const side of [-1,1])solids.push(region(box.x+side*.577,box.z,.066,box.d));
       interact.push({kind:'closet',id,x:x+2.35,z:z-2.08,radius:1.75});
     }else if(r.type!=='H'){
       const box=region(x+2.35,z-2.52,1.07,.97);
@@ -92,10 +96,11 @@ export function level(index=0){
   const zones=rooms.map(r=>solids.filter(s=>Math.abs(r.x-s.x)<=half+s.w/2+.5&&Math.abs(r.z-s.z)<=half+s.d/2+.5));
   const free=(p,r=.23,opened=null)=>{
     const zone=zones[roomAt(p)];
-    return !!zone&&!zone.some(b=>hits(p,r,b))&&(!opened||!doors.some((b,i)=>!opened[i]&&hits(p,r,b)));
+    return !!zone&&!zone.some(b=>hits(p,r,b))&&(!opened||!doors.some((b,i)=>{const q=panel(b,opened[i]);return q&&hits(p,r,q)}));
   };
-  const clear=(p,q,opened=null)=>{
-    if(opened&&doors.some((b,i)=>!opened[i]&&cuts(p,q,b)))return false;
+  const clear=(p,q,opened=null,state=null,ignore=-1)=>{
+    if(state&&blinds(house,state,p,q,ignore))return false;
+    if(opened&&doors.some((b,i)=>{const gate=panel(b,opened[i]);return gate&&cuts(p,q,gate)}))return false;
     return !walls.some(w=>cuts(p,q,w));
   };
   const house=housePlan({props,rooms});
@@ -108,7 +113,7 @@ function cuts(a,b,w){
   return Math.max(0,Math.min(x0,x1),Math.min(z0,z1)) < Math.min(1,Math.max(x0,x1),Math.max(z0,z1));
 }
 export function move(level,p,dx,dz,opened=null,state=null){
-  const can=q=>level.free(q,.22,opened)&&(!state||walkClear(level,state,q,.22));
+  const can=q=>level.free(q,.22,opened)&&(!state||walkClear(level,state,{...q,id:p.id},.22));
   if(can({x:p.x+dx,z:p.z}))p.x+=dx;
   if(can({x:p.x,z:p.z+dz}))p.z+=dz;
 }
@@ -160,13 +165,15 @@ export function facing(p,q){
   return ((q.x-p.x)*Math.sin(p.yaw)-(q.z-p.z)*Math.cos(p.yaw))/d;
 }
 export function focus(l,s,p){
-  if(p.hidden!==null)return {kind:'out',id:p.hidden};
+  const refuge=l.house.closets.find(a=>inside(a,p));
+  if(refuge)return {kind:'closet',id:refuge.room,inside:true};
   if(p.dead||p.left)return null;
   let best=null,score=Infinity;
   for(const x of [...l.interact,s.key,s.items.book].filter(Boolean)){
     const d=distance(p,x),angle=facing(p,x);
     if(d>x.radius||d>.72&&angle<.28)continue;
-    if(!['door','exit'].includes(x.kind)&&!l.clear(p,x,s.open))continue;
+    if(x.kind==='closet'&&(p.z-x.z<-.02||Math.abs(p.x-x.x)>.85&&d<1.1))continue;
+    if(!['door','exit'].includes(x.kind)&&!l.clear(p,x,s.open,s,x.kind==='closet'?s.wardrobes[x.id]:-1))continue;
     const priority=d-angle*.68+(x.kind==='door'&&s.open[x.id]?.3:0);
     if(priority<score){best=x;score=priority}
   }
@@ -176,7 +183,7 @@ export function focus(l,s,p){
 export function place(l,s,p,reach=.86){
   for(let i=reach;i>0;i-=.12){
     const q={x:p.x+Math.sin(p.yaw)*i,z:p.z-Math.cos(p.yaw)*i};
-    if(l.free(q,.18,s.open)&&l.clear(p,q,s.open)&&l.roomAt(q)===l.roomAt(p))return q;
+    if(l.free(q,.18,s.open)&&walkClear(l,s,q,.16)&&l.clear(p,q,s.open,s)&&l.roomAt(q)===l.roomAt(p))return q;
   }
   return {x:p.x,z:p.z};
 }

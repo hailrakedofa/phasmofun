@@ -1,7 +1,7 @@
 import {byId,difficulty,gear} from './rules.js';
 import {maps} from './map.js';
 
-export const protocol=3, graceSeconds=60;
+export const protocol=4, graceSeconds=60;
 export const roomRE=/^[0-9A-F]{16}$/;
 export const ticketRE=/^[0-9a-f]{48}$/;
 export const normalizeCode=raw=>String(raw||'').trim().replace(/[\s-]/g,'').toUpperCase();
@@ -19,7 +19,7 @@ export function socketURL(origin){
   url.protocol=url.protocol==='https:'?'wss:':'ws:';
   return url.href;
 }
-const plainActs=new Set(['exit','trigger','use','flash','off','call','candle','lower','swing']);
+const plainActs=new Set(['exit','trigger','use','flash','off','call','candle','lower','swing','grip','cancel','wind','toss']);
 const optional=(v,test)=>v===undefined||test(v);
 const finite=x=>Number.isFinite(x)&&Math.abs(x)<=1e5;
 export function validPacket(p){
@@ -31,7 +31,7 @@ export function validPacket(p){
     case 'join':return only('name','code')&&nick&&typeof p.code==='string'&&roomRE.test(p.code);
     case 'resume':return only('code','key')&&typeof p.key==='string'&&ticketRE.test(p.key)&&typeof p.code==='string'&&roomRE.test(p.code);
     case 'leave':case 'start':return only();
-    case 'input':return only('x','z','yaw','pitch','run','crouch')&&finite(p.x)&&finite(p.z)&&finite(p.yaw)
+    case 'input':return only('x','z','yaw','pitch','run','crouch','pull')&&optional(p.pull,v=>finite(v)&&Math.abs(v)<=1)&&finite(p.x)&&finite(p.z)&&finite(p.yaw)
       &&optional(p.pitch,finite)&&optional(p.run,v=>typeof v==='boolean')&&optional(p.crouch,v=>typeof v==='boolean');
     case 'action':return only('act','value')&&(plainActs.has(p.act)?p.value===undefined:
       p.act==='guess'?p.value===null||!!byId(p.value):

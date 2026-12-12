@@ -9,6 +9,7 @@ export function makeSurface(sheet){
       scan:{value:archive.diffuse},relief:{value:archive.normal},survey:{value:archive.meshes.size?1:0},
       lightMatrix:{value:new T.Matrix4()},shadowIndex:{value:-100},occluders:{value:null},
       sheet:{value:sheet}, lamps:{value:Array.from({length:12},()=>new T.Vector4(999,999,0,0))},
+      partner:{value:new T.Vector4(0,0,0,0)},aim:{value:new T.Vector3()},
       torch:{value:1},direction:{value:new T.Vector3()},uvLight:{value:0},night:{value:0},
       lens:{value:1},pulse:{value:0},ether:{value:new T.Vector3(100,0,100)},clock:{value:0},
       laser:{value:new T.Vector3(100,0,100)},flame:{value:new T.Vector3(100,0,100)},studio:{value:0},shadowMapLocal:{value:null},baked:{value:0},hands:{value:0},grade:{value:new T.Vector3(1,1,1)}
@@ -26,6 +27,7 @@ export function makeSurface(sheet){
       varying vec3 world; varying vec3 orient;varying vec3 tint;varying vec3 spec;varying vec2 st;
       uniform vec4 lamps[12];uniform sampler2D sheet,scan,relief,shadowMapLocal,occluders;
       uniform float torch,uvLight,night,lens,pulse,clock,hands,studio,baked,survey,shadowIndex;
+      uniform vec4 partner;uniform vec3 aim;
       uniform vec3 direction,ether,laser,grade,flame;
       uniform mat4 lightMatrix;
       const vec3 grey=vec3(.26,.64,.10);
@@ -57,7 +59,8 @@ export function makeSurface(sheet){
         bool pane=src>=31.&&src<35.;
         bool horiz=abs(base.y)>.66;
         vec2 planar=horiz?world.xz:vec2(abs(base.x)>.65?world.z:world.x,world.y);
-        vec2 st0=st*spec.z,grid=st0;
+        bool wearable=spec.z==3.;
+        vec2 st0=st*(wearable?1.:spec.z),grid=st0;
         // Preserve scale across every wall segment, including joined openings and narrow mouldings.
         if(survey>.5){
           if(src==1.){id=20.;grid=planar*(horiz?.49:.77);}
@@ -66,7 +69,7 @@ export function makeSurface(sheet){
           if(src==6.){id=24.;grid=st0*1.72;}
           if(src==7.){id=19.;grid=planar*.355;}
           if(src==8.){id=27.;grid=st0*1.75;}
-          if(src==11.){id=30.;grid=planar*1.21+st*.08;}
+          if(src==11.){id=30.;grid=wearable?st*.97:planar*1.21+st*.08;}
           if(src>=16.&&src<24.)grid=planar*(src==18.?.485:src==19.?.422:src==23.?.381:src==20.?.64:.317);
           if(src==28.||src==29.||src==30.)grid=planar*(src==28.?.544:.438);
         }
@@ -184,6 +187,14 @@ export function makeSurface(sheet){
         direct+=vec3(1.028,1.051,1.01)*bulb*(.17+lambert*1.04);
         shine+=bulb*vec3(.72,.80,.83)*pow(lambert,specExp)*fresnel;
         direct+=uvLight*vec3(.57,.28,1.39)*smoothstep(.875,.988,cone)/(1.+d*d*.10);
+        if(partner.w>.5){
+          vec3 rel=world-partner.xyz;
+          float r2=dot(rel,rel)+.0001;
+          vec3 beam=rel*inversesqrt(r2);
+          float wash=smoothstep(.846,.991,dot(beam,aim))*(.12+max(.0,-dot(n,beam)))/(.82+r2*.106);
+          direct+=vec3(.57,.63,.65)*wash;
+          shine+=vec3(.28,.33,.34)*wash*pow(max(0.,dot(n,normalize(-beam-v))),specExp)*fresnel;
+        }
         vec3 ghost=world-ether;
         float presence=pulse*(1.-smoothstep(.02,1.72,length(ghost.xz)));
         ao*=1.-presence*.91*(1.-smoothstep(.012,.36,world.y));
@@ -194,9 +205,11 @@ export function makeSurface(sheet){
           direct+=zone*vec3(.025,.176,.104);shine+=zone*dots*vec3(.14,1.13,.56);
         }
         if(hands>.5){
-          ao=1.;ambient=vec3(.37,.449,.49)*(.86+.19*n.y);
+          ao=1.;ambient=vec3(.413,.473,.502)*(.85+.2*n.y);
+          if(wearable&&src==6.)paint*=1.24;
           vec3 key=normalize(vec3(-.25,.71,.60));
           direct=vec3(.82,.78,.63)*(.36+.49*torch)*max(.0,dot(n,key));
+          direct+=vec3(.22,.27,.3)*max(.0,dot(n,normalize(vec3(.73,.26,-.62))));
           shine=vec3(.97,.90,.85)*pow(max(.0,dot(n,normalize(key-v))),specExp)*fresnel;
         }
         if(pane){

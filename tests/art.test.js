@@ -64,10 +64,13 @@ test('dressed maps keep every door, switch, exit and hiding place reachable',()=
     s.key=null;
     for(const item of l.interact.filter(i=>i.kind==='closet'||i.kind==='light'||i.kind==='exit')){
       const north=item.kind!=='exit';
-      p.x=item.x;p.z=item.z+(north?.72:-.72);p.yaw=north?0:Math.PI;
+      p.x=item.x;p.z=item.z+(north?.72:-.72);p.yaw=north?0:Math.PI;f.setInput(p.id,{yaw:p.yaw});
       assert.ok(l.free(p,.23,s.open),'occupied approach '+item.kind);
       assert.equal(focus(l,s,p)?.kind,item.kind);
       if(item.kind==='closet'){
+        f.action(p.id,'use');assert.equal(p.hidden,null);
+        f.setInput(p.id,{z:1,yaw:0});for(let j=0;j<44;j++)f.walk(p,1/60);
+        assert.ok(p.z<item.z-.3);f.setInput(p.id,{yaw:Math.PI});
         f.action(p.id,'use');assert.equal(p.hidden,item.id);f.action(p.id,'use');assert.equal(p.hidden,null);closets++;
       }
     }

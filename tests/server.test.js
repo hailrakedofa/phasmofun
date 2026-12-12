@@ -29,11 +29,11 @@ test('real startup script on a free loopback port: bundle, fonts, markup and fil
     const result=await fetch(url+asset);assert.equal(result.status,200,asset);
     assert.ok((await result.arrayBuffer()).byteLength>80);
   }
-  for(const [name,type] of [['records.bin','application/octet-stream'],['surfaces.jpg','image/jpeg'],['relief.jpg','image/jpeg']]){
+  for(const [name,type] of [['field-kit.bin','application/octet-stream'],['records.bin','application/octet-stream'],['surfaces.jpg','image/jpeg'],['relief.jpg','image/jpeg']]){
     const art=await fetch(url+name);assert.equal(art.status,200);assert.equal(art.headers.get('content-type'),type);
     assert.ok((await art.arrayBuffer()).byteLength>100000);
   }
-  for(const denied of ['art/records.bin','tools/bake-art.mjs','server.js','package.json','game/field.js','..%2Fpackage.json']){
+  for(const denied of ['art/field-kit.bin','tools/build-kit.py','tests/chrome-gear.py','art/records.bin','tools/bake-art.mjs','server.js','package.json','game/field.js','..%2Fpackage.json']){
     assert.equal((await fetch(url+denied)).status,404);
   }
 });
@@ -168,6 +168,7 @@ test('real co-op: both see pickup, impact, drawer, sink, doors and water persist
   const resumed=await reload.packet('start');
   assert.equal(resumed.resumed,true);assert.equal(resumed.state.players.length,2);
   assert.deepEqual(resumed.state.fittings,checkpoint.fittings);
+  assert.deepEqual(resumed.state.angles,checkpoint.angles);
   assert.deepEqual(resumed.state.loose,checkpoint.loose);
   assert.equal(resumed.state.players[0].choice,7);
   assert.equal(resumed.state.players[0].dead,false);

@@ -1,3 +1,4 @@
+import {leaf,slideLength} from '../game/hinges.js';
 import {size} from '../game/map.js';
 import {lit} from '../game/field.js';
 import {clamp} from '../game/rules.js';
@@ -45,7 +46,10 @@ export function mapSvg(l,s=null,p=null,opt={}){
     const x=coord(d.x),y=coord(d.z),n=(d.alongX?d.w:d.d)*unit;
     out+='<g transform="translate('+x+' '+y+') rotate('+(d.alongX?0:90)+')">';
     if(!d.arch){
-      if(s&&!s.open[d.id])out+=rect(-n/2,-2.4,n,4.8,'#a6482e');
+      if(s&&+s.open[d.id]<1){
+        const slide=Math.min(n,slideLength*unit*(+s.open[d.id]));
+        out+=rect(-n/2+slide,-2.4,n-slide,4.8,'#a6482e');
+      }
       else out+=line(-n/2,-4,-n,0,compact?edge:'#34735d',3);
       for(const sign of [-1,1])out+=line(sign*n/2,-6,0,12,edge,2.1);
     }
@@ -64,6 +68,10 @@ export function mapSvg(l,s=null,p=null,opt={}){
     if(opt.pins?.includes(r.id))out+=badge(x-20,y+24,'!','#a34228');
     out+=rect(coord(r.switch.x)-3.5,coord(r.switch.z)+2,7,4,lit(s,r.id)?'#aa5a26':'#4c6860');
     if(interactive)out+='<rect role="button" tabindex="0" data-act="room:'+r.id+'" aria-label="'+r.name+'" x="'+(x-box/2+2)+'" y="'+(y-box/2+2)+'" width="'+(box-4)+'" height="'+(box-4)+'" fill="none" pointer-events="all"/>';
+  }
+  if(opt.furniture!==false&&s.angles)for(const f of l.house.closets)for(let j=0;j<2;j++){
+    const a=leaf(f,j,0,0),b=leaf(f,j,s.angles[f.id][j]);
+    out+=line(coord(a.x),coord(a.z),(b.x-a.x)*unit,(b.z-a.z)*unit,'#376156',2);
   }
   let marks='';
   for(const a of l.interact){

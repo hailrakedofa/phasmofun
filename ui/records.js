@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {unpackKit} from './kit.js';
 
 // Authored, offline asset bank. Compact indexed positions/UV/normals; one material across all props.
 export const archive={meshes:new Map(),diffuse:null,normal:null,issue:null};
@@ -49,8 +50,15 @@ export async function prepareArt(economy=false){
     if(!response.ok)throw Error('HTTP '+response.status);
     unpack(new Uint8Array(await response.arrayBuffer()));
   }
-  const result=await Promise.allSettled([resource('./surfaces.jpg'),resource('./relief.jpg'),geometry()]);
-  const missing=result.flatMap((item,i)=>item.status==='rejected'?[['surfaces.jpg','relief.jpg','records.bin'][i]]:[]);
+  async function equipment(){
+    const response=await fetch('./field-kit.bin');
+    if(!response.ok)throw Error('HTTP '+response.status);
+    unpackKit(new Uint8Array(await response.arrayBuffer()),economy);
+  }
+  const result=await Promise.allSettled([resource('./surfaces.jpg'),resource('./relief.jpg'),geometry(),equipment()]);
+  // Keep the procedural devices if the optional higher fidelity bank could not be read.
+  if(result[3].status==='rejected')console.warn('Резервные модели приборов',result[3].reason);
+  const missing=result.slice(0,3).flatMap((item,i)=>item.status==='rejected'?[['surfaces.jpg','relief.jpg','records.bin'][i]]:[]);
   archive.issue=missing.length?'Нет ресурса: '+missing.join(', '):null;
   archive.diffuse=result[0].value||null;archive.normal=result[1].value||null;
 }

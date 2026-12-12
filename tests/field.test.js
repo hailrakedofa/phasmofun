@@ -120,7 +120,9 @@ test('ward, smoke, independent hunt gates and exact spirit/demon delays',()=>{
 test('a silent hideout works; live electronics betray the same hiding place; all-seeing finds both',()=>{
   for(const [type,on,survive] of [[0,false,true],[0,true,false],[22,false,false]]){
     const f=new Field({type,home:0,seed:6}),p=player(f),closet=f.l.interact.find(x=>x.kind==='closet');
-    put(p,{x:closet.x,z:closet.z+.76});face(p,closet);command(f,'use');assert.equal(p.hidden,0);
+    put(p,{x:closet.x,z:closet.z+.76});face(p,closet);command(f,'use');assert.equal(p.hidden,null);
+    f.setInput(p.id,{yaw:0,z:1});advance(f,.76);f.setInput(p.id,{yaw:Math.PI});
+    command(f,'use');assert.equal(p.hidden,0);
     if(!on)command(f,'off');f.g.nextHunt=0;assert.ok(f.beginHunt());
     advance(f,27);assert.equal(!p.dead,survive);
     if(survive){assert.equal(f.s.phase,'field');assert.ok(f.s.done.includes('escape'))}

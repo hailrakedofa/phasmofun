@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<canvas id="scene" aria-label="Трёхмерная сцена расследования"></canvas>
+<canvas tabindex="-1" id="scene" aria-label="Трёхмерная сцена расследования"></canvas>
 <div id="shade"></div>
 <main id="screen"><div class="splash"><img src="./wave.svg" width="68" alt=""> Настройка частоты…</div></main>
 <div id="hud" hidden>
@@ -27,6 +27,11 @@
   <div class="touch-move"><button data-touch="run">Бег</button><button data-touch="crouch">Сесть</button></div>
   <div class="touch-actions"><button data-touch="prev">‹</button><button data-touch="next">›</button>
   <button id="contextAction" data-touch="context" hidden>Шкаф</button><button data-touch="use">E</button><button id="touchTrigger" data-touch="trigger">Прибор</button></div>
+</div>
+<div id="capture" role="group" aria-labelledby="captureMessage" hidden>
+  <p id="captureMessage" role="status"></p>
+  <button id="captureMouse">Вернуть обзор мышью</button>
+  <button id="dragMouse">Играть без захвата · ПКМ / стрелки</button>
 </div>
 <div id="panel" hidden></div>
 <output id="renderStatus" hidden aria-live="polite"></output>

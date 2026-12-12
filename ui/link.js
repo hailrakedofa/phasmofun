@@ -31,7 +31,7 @@ export class Relay{
       if(this.ws!==ws||this.stopped)return;
       const p=JSON.parse(e.data);
       if(p.kind==='hello'){
-        if(p.protocol!==protocol)return this.fail('Версия сервера устарела. Запустите обновлённый сервер и откройте его адрес.');
+        if(p.protocol!==protocol)return this.fail('Версии игры и сервера отличаются. Обновите вкладку. Для локальной группы перезапустите сервер.');
         this.send(JSON.stringify(this.ticket?{kind:'resume',code:this.ticket.code,key:this.ticket.key}:request));
       }else if(p.kind==='ticket'){
         clearTimeout(timeout);this.since=0;this.attempt=0;

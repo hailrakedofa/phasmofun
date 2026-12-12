@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {gearBank} from './kit.js';
 import {archive} from './records.js';
 
 // Only inspect opaque scene meshes. LCDs, signs, particles and the CSS HUD can all remain
@@ -146,7 +147,7 @@ export class RenderCheck{
     el.hidden=!this.open&&!this.safe&&!this.noDepth;
     const mode=this.safe?'Резервный свет':this.noDepth?'Без динамических теней':'Основной шейдер';
     const stats=Object.entries(this.stats).map(([k,v])=>names[k]+' '+v+'%').join(' · ');
-    el.textContent=this.open?['WebGL 2 · PF-GL2-02 · '+mode,'Атлас: '+(archive.diffuse?.image?.width||0)+' · Модели: '+archive.meshes.size,
+    el.textContent=this.open?['WebGL 2 · PF-GL2-02 · '+mode,'Атлас: '+(archive.diffuse?.image?.width||0)+' · Модели: '+archive.meshes.size+' · Комплект: '+(gearBank.models[0]?.length||'резерв'),
       stats&&'Проверка пикселей: '+stats,this.reason,'F8: скрыть · Shift+F8: резервный свет'].filter(Boolean).join('\n'):mode+' · F8';
   }
 }

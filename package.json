@@ -16,8 +16,10 @@
     "serve": "node server.js --serve"
   },
   "dependencies": {
+    "@fontsource/caveat": "5.3.1",
     "@fontsource/ibm-plex-mono": "5.2.6",
     "@fontsource/manrope": "5.2.6",
+    "@fontsource/neucha": "5.3.1",
     "@fontsource/oswald": "5.2.6",
     "three": "0.180.0",
     "ws": "8.22.2"

@@ -1,3 +1,4 @@
+import {begin,adjust,quick,stopGesture,shelter,sweep} from './hinges.js';
 import {setupHouse,tickHouse,useFixture,take,release} from './house.js';
 import {archive,byId,difficulty,pick,randFrom,distance,clamp,sample,stamina,pace,clues,pay} from './rules.js';
 import {level,move,place,facing,focus,route} from './map.js';
@@ -6,10 +7,10 @@ const at=p=>({x:p.x,z:p.z});
 const operative=p=>!p.left&&!p.dead;
 export const powered=p=>p.light||(p.tool<=4&&p.on);
 export const lit=(s,id)=>s.power&&!!s.lights[id];
-export const watched=(l,s,p,q,reach=7,cone=.58)=>q&&distance(p,q)<reach&&(distance(p,q)<.72||facing(p,q)>cone)&&l.clear(p,q,s.open);
+export const watched=(l,s,p,q,reach=7,cone=.58)=>q&&distance(p,q)<reach&&(distance(p,q)<.72||facing(p,q)>cone)&&l.clear(p,q,s.open,s);
 const gap=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
 export function newInvestigator(id,name,spawn,diff){
-  return {id,name,...at(spawn),yaw:0,pitch:0,energy:3,wait:0,tired:false,calm:diff.calm,light:true,on:true,tool:0,carry:null,stowed:false,
+  return {id,name,...at(spawn),yaw:0,pitch:0,energy:3,wait:0,tired:false,calm:diff.calm,light:true,on:true,tool:0,carry:null,stowed:false,handle:null,inside:null,wind:null,pose:null,
     run:false,moving:false,crouch:false,distance:0,hidden:null,dead:false,left:false,choice:null,
     film:5,temp:null,meter:1,sample:0,radio:0,voice:0,shot:0,reading:'',cool:0,cursed:false,notice:null,seen:[],visited:[]};
 }
@@ -60,15 +61,33 @@ export class Field {
     this.s.marks.push(key);this.announce('Зафиксировано: '+clues[key][0]+'  ·  J — журнал');
     this.event('proof',p,key);
   }
+  cancel(id){stopGesture(this.s.players.find(a=>a.id===id))}
   setInput(id,input={}){
     const n=v=>Number.isFinite(v)?clamp(v,-1,1):0;
     this.inputs[id]={x:n(input.x),z:n(input.z),run:!!input.run,crouch:!!input.crouch,
       yaw:Number.isFinite(input.yaw)?input.yaw%(Math.PI*2):0,pitch:clamp(Number(input.pitch)||0,-1.25,1.3)};
+    if(Number.isFinite(input.pull)){
+      const p=this.s.players.find(a=>a.id===id);
+      if(p?.handle&&this.s.phase!=='end')adjust(this,p,clamp(input.pull,-1,1));
+    }
   }
   action(id,act,value){
     const s=this.s,p=s.players.find(a=>a.id===id);
     if(!p||!operative(p)||s.phase==='end')return;
     const input=this.inputs[id];if(input){p.yaw=input.yaw;p.pitch=input.pitch}
+    if(act==='cancel'){stopGesture(p);return}
+    if(act==='grip'){begin(this,p,focus(this.l,s,p));return}
+    if(act==='wind'){
+      if(!p.handle&&p.carry!=null&&p.wind==null&&p.hidden===null)p.wind=s.time;
+      return;
+    }
+    if(act==='toss'){
+      if(p.wind!=null&&p.carry!=null&&p.hidden===null){
+        release(this,p,true,clamp((s.time-p.wind)/.87,0,1));p.cool=s.time+.3;
+      }
+      stopGesture(p);return;
+    }
+    if(p.handle||p.wind!=null)return;
     if(act==='guess'&&(value===null||byId(value))){p.choice=value;return}
     if(act==='exit'){
       if(s.phase!=='field')return this.tell(p,'Во время охоты выход заперт');
@@ -76,13 +95,13 @@ export class Field {
       release(this,p);p.left=true;this.event('door',p);this.checkEnd();return;
     }
     if(act==='select'&&Number.isInteger(value)&&value>=0&&value<10){
-      release(this,p);if(p.tool!==value){p.tool=value;p.on=value<=4;p.sample=0;p.temp=null;p.meter=1;p.reading='';this.event('switch',p)}
+      release(this,p);if(p.tool!==value){p.pose={k:'equip',t:s.time};p.tool=value;p.on=value<=4;p.sample=0;p.temp=null;p.meter=1;p.reading='';this.event('switch',p)}
       return;
     }
     if(act==='flash'){p.light=!p.light;this.event('switch',p);return}
     if(act==='off'){p.stowed=false;p.on=false;p.light=false;p.sample=0;p.meter=1;this.tell(p,'Электроника выключена',1.5);return}
     if(act==='lower'&&p.carry!==null){release(this,p);return}
-    if(act==='swing'&&p.hidden===null){
+    if(act==='swing'){
       const hit=focus(this.l,s,p);
       if(hit?.kind==='closet')useFixture(this,p,this.l.house.fixtures.find(f=>f.kind==='wardrobe'&&f.room===hit.id));
       return;
@@ -106,7 +125,7 @@ export class Field {
       this.tell(p,'«Кто здесь?»  ·  −4 рассудка',2);return;
     }
     if(act==='trigger'&&p.cool<=s.time){
-      p.cool=s.time+.32;this.tool(p);
+      p.cool=s.time+.32;p.pose={k:'use',t:s.time};this.tool(p);
     }
   }
   interact(p){
@@ -117,13 +136,7 @@ export class Field {
     switch(q.kind){
       case 'loose':take(this,p,q);break;
       case 'tap':case 'drawer':case 'cupboard':useFixture(this,p,q);break;
-      case 'door':{
-        if(s.open[q.id]&&this.living.some(a=>Math.abs((q.alongX?a.z-q.z:a.x-q.x))<.34&&distance(a,q)<1.37))
-          return this.tell(p,'Отступите от двери');
-        if(s.open[q.id]&&s.loose.some(a=>!a.owner&&Math.abs(a.x-q.x)<q.w/2+.08&&Math.abs(a.z-q.z)<q.d/2+.08))
-          return this.tell(p,'В проёме лежит предмет',1.4);
-        s.open[q.id]=!s.open[q.id];this.event('door',q);break;
-      }
+      case 'door':quick(this,p,q);break;
       case 'light':{
         s.lights[q.id]=!s.lights[q.id];this.event('switch',q);
         if(s.lights.filter(Boolean).length>=(this.l.map.medium?9:10)){
@@ -133,10 +146,7 @@ export class Field {
       }
       case 'box':s.power=!s.power;this.event('breaker',q);this.announce(s.power?'Питание восстановлено':'Питание отключено');break;
       case 'closet':
-        release(this,p);
-        s.fittings[this.l.house.fixtures.find(f=>f.kind==='wardrobe'&&f.room===q.id).id]=false;
-        p.hidden=q.id;this.event('door',p);this.tell(p,powered(p)?'В укрытии. X — отключить электронику':'В укрытии. E — выйти');break;
-      case 'out':p.hidden=null;this.event('door',p);break;
+        useFixture(this,p,this.l.house.fixtures[s.wardrobes[q.id]]);break;
       case 'key':s.key=null;this.objective('key');this.event('proof',q);this.announce('Ключ архива найден');break;
       case 'ritual':
         if(!s.ritual||s.phase!=='field')return this.tell(p,'Магнитная лента пуста');
@@ -152,14 +162,20 @@ export class Field {
   tool(p){
     const s=this.s,g=this.g,l=this.l,t=s.time,item=s.items,room=l.roomAt(p);
     if(p.tool<=4)p.on=true;
+    const lower=()=>{
+      const spot=place(l,s,p);
+      if(p.pose)p.pose.placed=true;
+      return {...spot,placed:t,hand:{x:p.x+.35*Math.sin(p.yaw)+.12*Math.cos(p.yaw),
+        y:p.crouch?.91:1.25,z:p.z-.35*Math.cos(p.yaw)+.12*Math.sin(p.yaw),yaw:p.yaw}};
+    };
     switch(p.tool){
       case 0:if(p.sample<=t){p.sample=t+1.5;p.temp=null;this.event('switch',p)}break;
-      case 1:case 2:this.tell(p,p.tool===1?'Измерение непрерывно. Ищите недавний стук.':'Ищите ладонь на выключателе после щелчка.',2);break;
+      case 1:case 2:this.event('switch',p);this.tell(p,p.tool===1?'Измерение непрерывно. Ищите недавний стук.':'Ищите ладонь на выключателе после щелчка.',2);break;
       case 3:{
         if(p.radio>t)return;
         p.radio=t+2.5;p.reading='ШУМ';this.event('radio',p);
         if(lit(s,room))return this.tell(p,'Слишком светло. Выключите потолочный свет.');
-        if(s.phase==='field'&&this.traces.includes('r')&&distance(p,g)<4&&l.clear(p,g,s.open)&&this.rand()<.7){
+        if(s.phase==='field'&&this.traces.includes('r')&&distance(p,g)<4&&l.clear(p,g,s.open,s)&&this.rand()<.7){
           p.reading=this.behavior===22&&distance(p,g)<1&&this.rand()<1/3?'ДЫХАНИЕ':pick(['РЯДОМ','СЛЫШУ','УХОДИ'],this.rand);
           this.event('answer',g);this.record(p,'r');if(this.behavior===21)p.cursed=true;
         }else this.tell(p,'Только шум. Смените позицию или повторите.',2);break;
@@ -173,21 +189,21 @@ export class Field {
         }else this.tell(p,'Кадр без явления  ·  осталось '+p.film,1.5);
         break;
       }
-      case 5:item.dots={...place(l,s,p),set:t};this.nextGrid=t+3;this.event('drop',item.dots);this.tell(p,'Сетка установлена. Наблюдайте с расстояния.');break;
+      case 5:item.dots={...lower(),set:t};this.nextGrid=t+3;this.event('drop',item.dots);this.tell(p,'Сетка установлена. Наблюдайте с расстояния.');break;
       case 6:
-        item.book={...place(l,s,p),kind:'book',radius:1.72,written:item.book?.written||false};
+        item.book={...lower(),kind:'book',radius:1.72,written:item.book?.written||false};
         this.nextPage=t+5;this.event('drop',item.book);this.tell(p,'Планшет оставлен. E — прочесть рядом.');break;
       case 7:
         if(!s.charges.ward)return this.tell(p,'Печать выгорела');
-        item.ward=place(l,s,p);this.event('drop',item.ward);this.tell(p,'Печать на месте  ·  зарядов '+s.charges.ward);break;
+        item.ward=lower();this.event('drop',item.ward);this.tell(p,'Печать на месте  ·  зарядов '+s.charges.ward);break;
       case 8:
         if(!s.charges.sage)return this.tell(p,'Полынь закончилась');
-        s.charges.sage--;this.event('sage',p);s.smoke={...at(p),until:t+6};
+        s.charges.sage--;if(p.pose)p.pose.lit=true;this.event('sage',p);s.smoke={...at(p),until:t+6};
         this.tell(p,'Полынь тлеет  ·  осталось '+s.charges.sage);
         this.sage();break;
       case 9:
         if(!s.charges.salt)return this.tell(p,'Соль закончилась');
-        s.charges.salt--;item.salt.push({...place(l,s,p),crushed:false});this.event('drop',p);this.tell(p,'Соль рассыпана  ·  осталось '+s.charges.salt);break;
+        s.charges.salt--;item.salt.push({...place(l,s,p),crushed:false,placed:t});this.event('drop',p);this.tell(p,'Соль рассыпана  ·  осталось '+s.charges.salt);break;
     }
   }
   sage(){
@@ -212,14 +228,17 @@ export class Field {
       const a=Math.sin(p.yaw),b=Math.cos(p.yaw),v=(p.crouch?.94:p.run?3:1.6)*dt;
       move(l,p,(x*b+z*a)*v,(x*a-z*b)*v,s.open,s);
     }
+    if(p.handle)adjust(this,p,(p.handle.goal??p.handle.start)-p.handle.start);
+    shelter(this,p);
     const diff=distance(before,p);p.moving=diff>.0001;
+    if(dt>0){p.vx=(p.x-before.x)/dt;p.vz=(p.z-before.z)/dt}
     if(Math.floor(p.distance/.85)!==Math.floor((p.distance+diff)/.85))this.event('step',p,p.crouch?'soft':p.run?'run':'');
     p.distance+=diff;
     const room=l.roomAt(p);
     if(!p.visited.includes(room))p.visited.push(room);
     if(!lit(s,room)){
       const rate=l.map.medium?.08:.12;
-      const candle=s.items.candle,fire=candle?.lit&&distance(candle,p)<3&&l.clear(candle,p,s.open);
+      const candle=s.items.candle,fire=candle?.lit&&distance(candle,p)<3&&l.clear(candle,p,s.open,s);
       p.calm=clamp(p.calm-dt*rate*(this.teamSize===1?.5:1)*this.df.drain*(p.cursed?2:1)*(fire?.5:1),0,100);
     }
     if(p.sample>0&&p.sample<=s.time){
@@ -234,7 +253,7 @@ export class Field {
     if(p.hidden!==null)return;
     if(p.tool===1&&p.on){
       const prev=p.meter;
-      p.meter=Math.max(1,...s.signals.filter(v=>v.end>t&&distance(p,v)<4&&l.clear(p,v,s.open)).map(v=>v.strength));
+      p.meter=Math.max(1,...s.signals.filter(v=>v.end>t&&distance(p,v)<4&&l.clear(p,v,s.open,s)).map(v=>v.strength));
       if(p.meter>1){
         if(prev!==p.meter)this.event('emf',p,String(p.meter));
         this.objective('emf');if(p.meter===5)this.record(p,'e');
@@ -285,10 +304,10 @@ export class Field {
     if(s.grid&&s.grid.until<=t)s.grid=null;
     const {dots,book,salt}=s.items;
     if(s.phase==='field'){
-      if(dots&&t>this.nextGrid&&distance(g,dots)<2.5&&this.traces.includes('d')&&l.clear(g,dots,s.open)){
+      if(dots&&t>this.nextGrid&&distance(g,dots)<2.5&&this.traces.includes('d')&&l.clear(g,dots,s.open,s)){
         s.grid={...at(g),until:t+3.25,optics:this.type.id===14};this.nextGrid=t+9;
       }
-      if(book&&!book.written&&t>this.nextPage&&distance(g,book)<4&&l.clear(g,book,s.open)){
+      if(book&&!book.written&&t>this.nextPage&&distance(g,book)<4&&l.clear(g,book,s.open,s)){
         this.nextPage=t+6;
         if(this.traces.includes('w')&&this.rand()<.67){book.written=true;this.event('write',book)}
       }
@@ -310,7 +329,8 @@ export class Field {
     const walk=Math.min(d,speed*dt);
     g.yaw=Math.atan2(dx,-dz);g.x+=dx*walk/d;g.z+=dz*walk/d;
     if(walk>=d)g.path.shift();
-    for(const door of l.doors)if(!s.open[door.id]&&distance(door,g)<1.25){
+    for(const door of l.doors)if(+s.open[door.id]<1&&distance(door,g)<1.25){
+      for(const p of this.living)if(p.handle?.kind==='door'&&p.handle.id===door.id)stopGesture(p);
       s.open[door.id]=true;this.event('door',door);
     }
     if(this.behavior===10&&s.phase==='hunt'){
@@ -318,7 +338,8 @@ export class Field {
       if(near)g.shut=near;
       const d=g.shut;
       if(d&&distance(d,g)>1.34&&this.living.every(p=>distance(p,d)>1.36)){
-        s.open[d.id]=false;g.shut=null;this.event('door',d);
+        if(!this.living.some(p=>p.handle?.kind==='door'&&p.handle.id===d.id)&&sweep(s,null,d,0,0)===0)this.event('door',d);
+        g.shut=null;
       }
     }
     if(t>=g.nextStep){
@@ -379,7 +400,7 @@ export class Field {
     if(s.phase!=='hunt'||t<g.stunned)return;
     const live=this.living.filter(p=>id!==4||p.id===g.prey).sort((a,b)=>distance(a,g)-distance(b,g));
     if(!live.length){this.endHunt();return}
-    const target=live.find(p=>id===22||p.hidden===null&&distance(p,g)<13&&l.clear(g,p,s.open)
+    const target=live.find(p=>id===22||p.hidden===null&&distance(p,g)<13&&l.clear(g,p,s.open,s)
       &&(distance(p,g)<2.3||gap(g.yaw,Math.atan2(p.x-g.x,g.z-p.z))<1.55));
     let sound=null;
     if(g.nextEar<=t){
@@ -387,7 +408,7 @@ export class Field {
       sound=live.find(p=>{
         const noise=Math.max(p.moving?(p.crouch?2.5:p.run?7.5:5):0,powered(p)?7.5:0,p.voice>t+8?9:0);
         if(!noise||distance(p,g)>noise||id===12&&distance(p,g)>2)return false;
-        if(l.clear(g,p,s.open))return true;
+        if(l.clear(g,p,s.open,s))return true;
         let q=g,path=0;
         for(const r of route(l,g,p)){path+=distance(q,r);q=r}
         return path>0&&path<=noise*1.5;
@@ -406,9 +427,10 @@ export class Field {
     else if(g.noise?.until>t)this.navigate(g.noise,dt,g.v);
     else this.roam(dt);
     for(const p of live){
-      if(distance(g,p)>.72||!l.clear(g,p,s.open))continue;
+      const exposed=id===22||g.chase?.id===p.id&&g.chase.busted;
+      if(distance(g,p)>.72||!l.clear(g,p,s.open,s,exposed?p.inside:-1))continue;
       if(p.hidden!==null&&!(g.chase?.id===p.id&&g.chase.busted)&&id!==22)continue;
-      release(this,p);p.dead=true;p.hidden=null;p.light=false;p.on=false;this.event('caught',p);
+      stopGesture(p);release(this,p);p.dead=true;p.hidden=p.inside=null;p.light=false;p.on=false;this.event('caught',p);
       if(!this.living.length){this.checkEnd();return}
       if(s.mode!==2||id===4){this.endHunt();return}
       g.chase=null;g.nextRoam=0;s.phaseUntil+=6;break;
@@ -416,7 +438,7 @@ export class Field {
   }
   disconnect(id){
     const p=this.s.players.find(a=>a.id===id);
-    if(p&&operative(p)){release(this,p);p.dead=true;p.disconnect=true;this.checkEnd()}
+    if(p&&operative(p)){stopGesture(p);release(this,p);p.dead=true;p.disconnect=true;this.checkEnd()}
   }
   checkEnd(){
     if(this.living.length||this.s.phase==='end')return;

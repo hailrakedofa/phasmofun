@@ -1,3 +1,4 @@
+import {fitKit,kitMesh,gloveFor} from './kit.js';
 import * as T from 'three';
 import {Batch} from './surface.js';
 import {randFrom} from '../game/rules.js';
@@ -10,6 +11,7 @@ function seal(b){
   b.ball(0,.035,0,.035,.021,.035,0xbc4124,0,.28);
 }
 export function device(i,mat){
+  if(i>=5&&i<=7){const kit=kitMesh(i,mat);if(kit)return kit}
   let b=new Batch();
   if(i===5){
     b.round(0,.054,0,.258,.103,.186,0x3a4a42,11)
@@ -41,8 +43,13 @@ export function device(i,mat){
     .rod([.065,.061,0],[.33,.061,0],.021,brass,11).box(.291,.062,.043,.052,.043,.064,brass,11);
   return b.mesh(mat);
 }
-export function held(i,mat){
+export function held(i,mat,remote=false){
   const g=new T.Group(),b=new Batch(),leds=[];
+  const glove=remote?null:kitMesh(gloveFor(i),mat);
+  if(glove&&(i<0||fitKit(g,i,mat))){
+    g.userData.glove=glove;g.add(glove);return g;
+  }
+  if(!remote){
   // Cuffed field gloves. Keep the thumb below the LCD, even at a narrow aspect ratio.
   b.use('cap',.039,-.169,.113,.081,.251,.087,0x333a39,6,0,[-1.04,0,.21])
     .cyl(.026,-.129,.06,.066,.041,0x292b28,6,0,[-1.06,0,.22])
@@ -57,6 +64,8 @@ export function held(i,mat){
     .rod([-.046,-.061,.044],[-.028,-.084,.055],.002,0x847b69,6);
   for(let j=0;j<6;j++)b.rod([-.041+j*.001,-.065-j*.001,.055],[ -.025+j*.001,-.071-j*.001,.059],.0007,j%2?0x5b5b50:0x282b26,6);
   for(let j=0;j<4;j++)b.cyl(.031,-.119-j*.005,.056+j*.008,.065,.005,0x4e5049,6,0,[-1.06,0,.22]);
+  }
+  if(i>=0&&fitKit(g,i,mat,remote)){g.add(b.mesh(mat));return g}
   let display=null;
   if([0,1,3,4].includes(i)){
     const cam=i===4,w=cam?.178:i===3?.119:.111,h=cam?.114:i===1?.199:.194;
@@ -155,8 +164,27 @@ export function lcd(g,value,header){
   c.fillRect(14,53,356,3);
   c.fillRect(304,19,54,24);c.fillRect(359,25,5,11);
   c.textAlign='center';c.font='bold '+(value.length>6?49:value.length>4?73:96)+'px monospace';
-  c.fillText(value,192,154,345);
-  for(let j=0;j<30;j++)c.fillRect(18+j*12,185,3,j%5===0?17:8);
+  if(d.i===1&&!off){
+    c.fillText(value,86,151,104);
+    for(let j=0;j<5;j++){
+      c.globalAlpha=j<+value?1:.175;
+      c.fillRect(152+j*40,157-(j+1)*16,29,(j+1)*16);
+    }
+    c.globalAlpha=1;
+  }else c.fillText(value,192,154,345);
+  if(d.i===3&&!off){
+    const f=value==='87.6'?5:value==='ШУМ'?14:21;
+    for(let k=0;k<115;k++){
+      const h=4+f*Math.abs(Math.sin(k*3.174)*Math.cos(k*.136));
+      c.fillRect(20+k*3,183-h*.5,2,h);
+    }
+  }else if(d.i===4&&!off){
+    c.fillStyle='#ba6052';c.beginPath();c.arc(179,29,11,0,Math.PI*2);c.fill();
+    c.fillStyle='#aac6b7';
+    for(const x of [21,359])for(const y of [71,192]){
+      c.fillRect(x,y,3,y===71?21:-21);c.fillRect(x,y,x===21?21:-21,3);
+    }
+  }else for(let j=0;j<30;j++)c.fillRect(18+j*12,185,3,j%5===0?17:8);
   c.fillStyle='#2c383711';
   for(let y=0;y<220;y+=3)c.fillRect(0,y,384,1);
   for(const [i,led] of d.leds.entries())led.material.color.setHex(+value>i?led.userData.color:0x333832);
@@ -286,39 +314,110 @@ export function partner(mat){
     const fold=.006*Math.cos(a*7+v*3)+.004*Math.sin(v*54+a*2);
     return [Math.sin(a)*(w+fold),y,Math.cos(a)*(d+fold)+v*.033];
   },canvas,6);
-  b.cyl(0,1.524,.052,.121,.103,trim,6)
+  const hood=kitMesh(14,mat);g.userData.hood=hood;
+  if(hood){hood.position.set(0,1.627,.039);g.add(hood)}
+  else b.cyl(0,1.524,.052,.121,.103,trim,6)
     .use('smooth',0,1.606,.054,.104,.132,.111,0x805c44,6)
     .use('smooth',0,1.682,.031,.124,.11,.128,0x363932,6)
     .cyl(0,1.674,.042,.127,.051,0x44483e,6,0,[-.096,0,0])
     .use('smooth',0,1.566,.118,.112,.073,.094,0x363932,6)
     .round(0,1.626,.153,.181,.052,.044,0x202425,11)
-    .round(0,1.624,.173,.148,.036,.018,0x4c5a57,11)
+    .round(0,1.624,.173,.148,.036,.018,0x4c5a57,11);
+  // Webbing, padded collar, breast pockets, belt and fasteners follow the raincoat.
+  b.cyl(0,1.494,.017,.142,.096,0x444b43,6)
     .round(0,1.22,-.164,.348,.459,.194,0x655743,6)
     .round(0,1.151,-.264,.302,.228,.056,0x4f4a3c,6)
-    .box(0,1.184,.183,.009,.594,.008,0xb59b73,11)
+    .box(0,1.206,.175,.024,.524,.021,0x40473f,6)
+    .box(0,1.218,.188,.005,.521,.008,0xa08b69,11)
+    .box(.008,1.419,.196,.012,.036,.008,0x858982,11)
+    .round(0,1.038,.143,.351,.061,.047,0x343732,6)
+    .round(0,1.038,.164,.083,.053,.019,0x7d7057,11)
+    .box(0,1.038,.176,.056,.027,.011,0x302f29,11)
+    .round(.077,1.274,.182,.1,.128,.036,0x4f5147,6)
+    .round(.078,1.313,.195,.108,.053,.02,0x756856,6)
+    .cyl(.077,1.301,.206,.008,.005,brass,11,0,[Math.PI/2,0,0])
     .round(-.102,1.293,.195,.083,.137,.036,0x272e2e,11)
     .cyl(-.124,1.404,.192,.005,.136,0x232725);
   for(const s of [-1,1]){
     b.rod([s*.11,1.466,-.154],[s*.14,1.461,.159],.025,trim,6)
-      .rod([s*.14,1.461,.159],[s*.112,1.021,.144],.021,trim,6)
+      .rod([s*.14,1.461,.159],[s*.115,1.275,.164],.022,trim,6)
+      .rod([s*.115,1.275,.164],[s*.103,1.021,.132],.022,trim,6)
       .box(s*.103,1.18,-.294,.043,.384,.024,trim,6)
       .box(s*.103,1.242,-.302,.047,.037,.026,0x8e836e,11);
+    // Waterproof seams, buckles, radio lanyard and sewn reflective bands.
+    for(const z of [-.17,.17])b.rod([s*.139,1.39,z],[s*.126,1.23,z],.004,0x938873,6);
+    b.round(s*.124,1.32,.174,.055,.044,.021,0xb2a47d,11)
+      .round(s*.124,1.322,.187,.039,.027,.008,trim,6)
+      .rod([s*.116,1.486,.113],[s*.238,1.403,.068],.006,0x978f79,6)
+      .rod([s*.154,1.466,-.135],[s*.258,1.408,-.062],.005,0x2f2821,6)
+      .round(s*.141,.988,.149,.113,.138,.059,0x655746,6)
+      .round(s*.14,1.027,.172,.12,.064,.028,0x544c3f,6)
+      .box(s*.141,.998,.184,.024,.07,.012,0x443b30,6)
+      .box(s*.144,1.076,.172,.036,.012,.015,0x45453f,6)
+      .box(s*.144,1.049,.177,.036,.012,.015,0x353631,6)
+      .box(s*.141,1.011,.192,.027,.016,.007,0x967f5d,11);
+    for(let k=0;k<5;k++)b.box(s*.144,1.39-k*.024,-.267,.016,.008,.055,0x8e7c62,11);
+    for(let j=0;j<3;j++)b.box(s*.113,1.246-j*.015,.187,.065,.007,.006,0x928165,6);
     b.rod([s*.19,1.398,.009],[s*.293,1.125,.093],.08,canvas,6)
       .ball(s*.296,1.125,.093,.078,.078,.078,canvas,6)
-      .rod([s*.293,1.125,.093],[s*.154,1.221,.304],.064,canvas,6)
-      .rod([s*.185,1.214,.276],[s*.133,1.225,.331],.045,trim,6);
-    const leg=new Batch();
-    leg.rod([0,.017,0],[s*.011,-.401,.017],.092,trim,6)
-      .rod([s*.011,-.388,.017],[s*.016,-.724,-.021],.078,trim,6)
-      .round(0,-.295,.075,.136,.156,.047,0x3e413a,6)
-      .cyl(0,-.753,-.017,.081,.204,0x292a25,11)
-      .round(0,-.827,.045,.146,.116,.237,0x25251f,11)
-      .round(0,-.869,.048,.147,.038,.241,0x161a19,11);
-    const foot=leg.mesh(mat);foot.position.set(.104*s,.893,0);g.userData[s===1?'right':'left']=foot;g.add(foot);
+      .rod([s*.222,1.306,.04],[s*.227,1.288,.045],.084,0xab9e7e,6);
+    for(let j=0;j<5;j++){
+      const t=j*.047;
+      b.rod([s*(.209+t*.37),1.351-t,.025+t*.29],[s*(.214+t*.37),1.334-t,.028+t*.31],
+        .081+(j%2)*.007,canvas,6);
+    }
+    b.round(s*.288,1.302,.033,.045,.088,.083,0x4c524a,6)
+      .box(s*.311,1.306,.033,.005,.034,.067,0xa9875f,6);
+    const limb=new Batch();
+    limb.rod([0,0,0],[-s*.131,.088,.176],.063,canvas,6)
+      .rod([-s*.111,.075,.15],[-s*.151,.098,.21],.055,trim,6)
+      .rod([-s*.135,.088,.181],[-s*.142,.093,.19],.056,0x97886b,6)
+      .use('smooth',-s*.155,.106,.229,.053,.043,.052,0x3e4038,6);
+    if(s===-1){
+      for(let k=0;k<4;k++){
+        const y=.126-.016*k;
+        limb.rod([.133,y,.218],[.115,y,.278],.01,0x4b493e,6)
+          .rod([.115,y,.278],[.137,y,.297],.009,0x515044,6);
+      }
+      limb.rod([.18,.108,.214],[.213,.135,.242],.015,0x4d4b41,6);
+    }else{
+      for(let k=0;k<4;k++)limb.rod([-.145,.095+k*.014,.235],[-.199,.098+k*.014,.266],.01,0x47463e,6);
+    }
+    const arm=new T.Group();arm.position.set(s*.293,1.125,.093);arm.add(limb.mesh(mat));g.add(arm);
+    if(s===-1){
+      const grip=new T.Group();grip.position.set(.165,.168,.263);grip.rotation.y=Math.PI;arm.add(grip);
+      Object.assign(g.userData,{arm,grip,cache:new Map()});
+    }else g.userData.support=arm;
+    // Three pivots per leg. Crouching folds the knees; a compressed parent would
+    // also squash the player's equipment, lenses and badge into flat ellipses.
+    const thigh=new Batch(),shin=new Batch(),boot=new Batch();
+    thigh.rod([0,.019,0],[s*.011,-.39,.004],.094,trim,6)
+      .ball(.011*s,-.387,.002,.09,.093,.094,trim,6)
+      .round(0,-.327,.076,.137,.153,.046,0x3e413a,6)
+      .round(s*.073,-.183,.003,.081,.167,.139,0x4b4b40,6)
+      .round(s*.081,-.122,.006,.083,.061,.138,0x363c36,6);
+    shin.rod([.008*s,.006,0],[.014*s,-.362,-.009],.076,trim,6);
+    for(let j=0;j<4;j++)shin.cyl(0,-.153-j*.035,-.008,.079+j*.002,.018,0x393e39,6,0,[.12+.045*j,0,-.04*j]);
+    boot.cyl(0,-.011,-.017,.081,.179,0x292a25,11)
+      .round(0,-.075,.045,.146,.116,.237,0x25251f,11)
+      .round(0,-.117,.048,.147,.038,.241,0x161a19,11);
+    for(let k=0;k<5;k++)boot.box(0,.042-.021*k,.073+k*.004,.088,.006,.012,0x685e4c,6,0,[.21,0,.12*(k%2?1:-1)]);
+    const hip=thigh.mesh(mat),knee=shin.mesh(mat),ankle=boot.mesh(mat);
+    hip.position.set(.104*s,.893,0);knee.position.y=-.39;ankle.position.y=-.362;
+    hip.add(knee);knee.add(ankle);hip.userData={knee,ankle};
+    g.userData[s===1?'right':'left']=hip;g.add(hip);
   }
-  b.cyl(.118,1.245,.353,.039,.169,0x2a2f2d,11,0,[Math.PI/2,0,0]);
+  // The small headlamp is separate from the interchangeable tool in the gloved hand.
+  if(!hood)b.cyl(0,1.69,.154,.032,.054,0x222624,11,0,[Math.PI/2,0,0])
+    .cyl(0,1.69,.184,.03,.008,0x858476,11,0,[Math.PI/2,0,0])
+    .box(0,1.692,.133,.226,.026,.025,0x32372d,6);
+  if(!hood)for(let k=0;k<7;k++)b.box(0,1.544+k*.008,.206,.073,.0035,.009,0x1d2423,11);
+  for(let k=0;k<4;k++)b.box(-.103,1.249+k*.016,.218,.055,.006,.011,0x161a1a,11);
+  b.rod([-.124,1.44,.192],[-.096,1.527,.121],.004,0x1d2221,11);
   g.add(b.mesh(mat));
-  const led=new T.Mesh(new T.CircleGeometry(.032,16),new T.MeshBasicMaterial({color:0xe7e1c4}));
-  led.position.set(.118,1.245,.439);g.userData.led=led;g.add(led);
+  const led=new T.Mesh(new T.CircleGeometry(hood?.015:.023,16),new T.MeshBasicMaterial({color:0xe7e1c4}));
+  if(hood){led.position.set(0,.059,.16);hood.add(led)}
+  else {led.position.set(0,1.69,.189);g.add(led)}
+  g.userData.led=led;
   return g;
 }

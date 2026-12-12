@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Field} from '../game/field.js';
 import {level,focus,move} from '../game/map.js';
 import {archive,difficulty,fits,distance} from '../game/rules.js';
-import {cargo,inSwing} from '../game/house.js';
+import {cargo,hull,inSwing} from '../game/house.js';
 import {journal,mapSvg,flip,pages} from '../ui/panels.js';
 import {buildHouse,animateHouse,handObjects,types} from '../ui/house.js';
 import {makeSurface} from '../ui/surface.js';
@@ -30,7 +30,7 @@ test('every portable on each map can be targeted, held, thrown, recovered and st
       assert.equal(p.carry,null);assert.equal(q.air,true);assert.equal(p.on,true);
       for(let j=0;j<95;j++)f.step(1/30);
       assert.ok(!q.air);assert.ok(l.roomAt(q)!==undefined);assert.equal(q.owner,null);
-      assert.ok(q.y>=cargo[q.type].h);
+      assert.ok(q.y>=hull(q.type,q.turn).h);
       assert.ok(!l.walls.some(w=>q.x>w.x0&&q.x<w.x1&&q.z>w.z0&&q.z<w.z1));
       assert.ok(s.events.some(e=>e.kind==='impact'));
       assert.deepEqual(s.marks,[]);
@@ -79,6 +79,9 @@ test('each real fitting has distinct focus, animated mesh, collision and closing
         assert.ok(!inSwing(a,testPoint,.22));
       }else assert.ok(Math.abs(group.children[0].rotation.y)>1.4);
       if(closet){
+        assert.equal(p.hidden,null);
+        for(let t=0;t<56;t++)move(l,p,0,-a.dir*.027,s.open,s);
+        assert.ok((p.z-a.z)*a.dir<-.3,'physically entered open wardrobe');
         f.action(p.id,'use');assert.equal(p.hidden,a.room);assert.ok(!s.fittings[a.id]);
         f.action(p.id,'use');assert.equal(p.hidden,null);
       }else{f.action(p.id,act);assert.equal(s.fittings[a.id],false)}

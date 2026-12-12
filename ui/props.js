@@ -220,10 +220,21 @@ export function furniture(prop,mat,year=1984){
     for(const side of [-1,1])b.box(side*(w/2-.032),1.23,0,.065,2.45,d,wood,1);
     b.rod([-.55,1.82,.008],[.55,1.82,.008],.016,0x675e50,11);
     for(let i=0;i<4;i++){
-      const x=-.27+.158*i;
+      const x=(i<2?-.479:.423)+.047*(i%2);
       b.rod([x,1.836,0],[x,1.731,0],.004,brass,11)
         .rod([x,1.731,0],[x,1.63,.198],.01,wood,1).rod([x,1.731,0],[x,1.63,-.198],.01,wood,1)
         .rod([x,1.63,-.198],[x,1.63,.198],.006,wood,1);
+    }
+    // Rolled coat against one side wall; keep the central eye-height peeking path free.
+    b.fabric(14,19,(u,v)=>[-.451+.026*Math.cos(u*31-v*3)+.018*Math.cos(v*18),
+      .384+1.293*v+.031*Math.sin(6.28*u),(.505-v*.09)*(u-.5)],clinic?0x7c978d:0x615548,6);
+    for(let j=0;j<6;j++){
+      const y=.721+j*.126;
+      b.rod([-.435,y,.128],[-.417,y,.131],.011,0x605640,11);
+    }
+    for(let k=0;k<7;k++){
+      const y=.908+.064*k;
+      b.rod([.546,y,-.3],[.546,y+.054,-.3],.0017,0x2d2419,1);
     }
     stack(b,.233,1.982,.05,3);
   }
@@ -285,19 +296,50 @@ export function furniture(prop,mat,year=1984){
   if(kind==='sink'){
     for(const side of [-1,1])b.box(side*(w*.5-.028),.411,0,.056,.822,d,0x667265,1);
     b.box(0,.074,0,w,.148,d,0x758678,1).box(0,.41,-d*.467,w,.82,.054,0x4c5e55,1);
-    b.cyl(.083,.612,-.09,.042,.438,0x918e79,11).rod([.083,.393,-.09],[.083,.393,-.365],.042,0x918e79,11);
+    b.cyl(.083,.57,-.09,.042,.35,0x918e79,11).rod([.083,.393,-.09],[.083,.393,-.365],.042,0x918e79,11);
     b.use('cap',-.4,.305,.065,.135,.308,.135,0x6d817f,11).cyl(-.4,.463,.065,.143,.02,0xaca994,11)
       .cyl(-.4,.477,.065,.13,.006,0x1a2426);
-    b.box(0,.854,0,w+.04,.068,d+.03,0xcfc8b5,11)
-      .box(0,.89,0,.74,.02,.486,0x655f55,11).box(0,.902,0,.65,.011,.42,0x262a28);
-    b.cyl(0,1.016,-.291,.023,.315,0xd1c2a7,11).rod([0,1.166,-.291],[0,1.166,0],.024,0xd1c2a7,11)
-      .cyl(0,1.143,0,.026,.086,0xc2c2b2,11);
+    // A real recessed enamel basin, not a painted rectangle. The rim and drain catch
+    // specular highlights; the activatable valve stays at its original interaction point.
+    for(const sign of [-1,1]){
+      b.box(sign*(w/4+.175),.854,0,w*.5-.31,.068,d+.03,0xcfc8b5,11)
+        .box(0,.854,sign*(d*.25+.115),.666,.068,d*.5-.196,0xcfc8b5,11);
+      b.box(sign*.33,.832,0,.019,.142,.45,0x858983,11)
+        .box(0,.832,sign*.221,.661,.142,.018,0x777974,11)
+        .box(sign*.343,.889,0,.036,.013,.486,0xbfc2b8,11)
+        .box(0,.889,sign*.233,.68,.013,.022,0xbfc2b8,11);
+    }
+    b.box(0,.76,0,.68,.032,.46,0x656f69,11)
+      .cyl(.018,.778,-.009,.067,.008,0x292e2b,11)
+      .cyl(.018,.783,-.009,.047,.009,0x858478,11);
+    for(let k=0;k<7;k++)b.cyl(.018+.032*Math.sin(k*.898),.789,-.009+.032*Math.cos(k*.898),.005,.003,0x252e2e);
+    b.cyl(0,.904,-.291,.049,.031,brass,11).cyl(0,1.016,-.291,.019,.268,0xa79c87,11);
+    for(let j=0;j<12;j++){
+      const point=k=>[0,1.128+.096*Math.sin(k*.262),-.146-.145*Math.cos(k*.262)];
+      b.rod(point(j),point(j+1),.019,0xb4b4a3,11);
+    }
+    b.cyl(0,1.108,0,.026,.063,0x969c92,11)
+      .cyl(0,1.078,0,.027,.012,0x514839,11);
+    // Stained grout, occasional mismatched tile and a rag on a short rail.
+    b.box(0,1.32,-d*.49,w,.87,.042,0x504a40,1);
+    for(let row=0;row<5;row++)for(let col=0;col<9;col++){
+      const tile=clinic?0x8aab9b:hub?0x7b8687:0xb4ac89;
+      b.box((col-4)*w/9,.978+row*.172,-d*.49+.023,w/9-.004,.167,.014,
+        (row*9+col+id)%17===2?0x858877:tile,11);
+    }
+    b.rod([-.68,1.617,-.34],[-.14,1.617,-.34],.011,brass,11);
+    for(const x of [-.68,-.14])b.rod([x,1.617,-.34],[x,1.617,-.418],.017,iron,11);
+    b.fabric(19,21,(u,v)=>[-.581+.323*u,.981+v*.648+.014*Math.cos(12*u),
+      -.292+.02*Math.sin(29*u+v)+.03*(1-v)],clinic?0x9dbaa7:0x9c8664,6);
+    b.round(.536,.921,.152,.21,.064,.132,0x718071,11)
+      .round(.54,.961,.151,.161,.041,.093,0xc5b196,4);
     for(let j=0;j<4;j++){
       const x=.473+j*.079,h=.142+.134*rng();
       b.cyl(x,.889+h*.5,-.193,.036,h,j%2?0x68462b:0x7c9590,11)
         .cyl(x,.889+h,-.193,.025,.031,0xbdbaab,11)
         .cyl(x,.859+h*.5,-.193,.037,.064,0xbfb398,4);
     }
+    for(let j=0;j<5;j++)b.cyl(.151,.929+j*.012,-.259,.034,.004,0x68503b,11);
     b.cyl(.151,.938,-.259,.035,.1,brass,11).rod([0,.924,-.266],[.151,.924,-.259],.023,brass,11);
   }
   if(kind==='fridge'){
