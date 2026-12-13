@@ -38,24 +38,7 @@ test('real startup script on a free loopback port: bundle, fonts, markup and fil
   }
 });
 
-class Client{
-  constructor(url){
-    this.socket=new WebSocket(url.replace('http','ws')+'/air',{origin:url});
-    this.queue=[];this.socket.on('message',raw=>this.queue.push(JSON.parse(raw)));
-  }
-  send(data){this.socket.send(JSON.stringify(data))}
-  act(act,value){this.send({kind:'action',act,value})}
-  async next(test){
-    const until=Date.now()+5000;
-    while(Date.now()<until){
-      const i=this.queue.findIndex(test);if(i>=0)return this.queue.splice(i,1)[0];
-      await new Promise(r=>setTimeout(r,12));
-    }
-    throw new Error('Server packet missing; saw '+this.queue.map(x=>x.kind).slice(-5).join(', '));
-  }
-  packet(kind){return this.next(x=>x.kind===kind)}
-  async snapshot(fn){return (await this.next(p=>p.kind==='state'&&fn(p.state))).state}
-}
+import {Client} from './wire.mjs';
 test('two independent WS clients share a live investigation with host-only start, movement, gear, votes and extraction',async t=>{
   const server=await launch(0),origin='http://127.0.0.1:'+server.port;
   const a=new Client(origin),b=new Client(origin);
@@ -70,12 +53,22 @@ test('two independent WS clients share a live investigation with host-only start
   const sa=(await a.packet('start')).state,sb=(await b.packet('start')).state;
   assert.deepEqual(sa,sb);assert.equal(sa.players.length,2);assert.equal(sa.map,1);
   assert.equal(sa.reports,null);assert.ok(!('type' in sa));assert.ok(!('home' in sa));
-  const point=level(1).spawn;
-  b.send({kind:'input',x:-1,z:0,yaw:0,pitch:0});
-  const moving=await a.snapshot(s=>s.players[1].x<point.x+.48);
-  assert.ok(distance(moving.players[1],point)<.65);
-  b.send({kind:'input',x:0,z:0,yaw:0});b.act('select',5);b.act('trigger');
-  const placed=await a.snapshot(s=>s.items.dots);assert.equal(placed.players[1].tool,5);
+  const l=level(1,true),point=sb.players[1],rack=l.arrival.racks[5];
+  for(const p of sa.players)assert.equal(l.arrival.zone(p),'van');
+  assert.equal(sa.kit.length,15);assert.equal(sa.entryAt,null);
+  await b.walk(l.entry.x,rack.z);
+  const moving=await a.snapshot(s=>s.players[1].z<point.z-.24);
+  assert.ok(distance(moving.players[1],point)<.67);
+  const id=await b.pickup(5);
+  const held=await a.snapshot(s=>s.players[1].tool===5);
+  assert.equal(held.players[1].slots[0],id);
+  b.input(0,-.83);b.act('use');
+  const placed=await a.snapshot(s=>s.items.dots);
+  assert.equal(placed.items.dots.kitId,id);assert.equal(placed.kit[id].place,'floor');
+  assert.equal(placed.players[1].tool,-1);
+  assert.deepEqual((await b.snapshot(s=>s.items.dots)).items.dots,placed.items.dots);
+  a.act('exit');await a.frame();assert.equal(a.avatar.left,false,'spawn is not the departure panel');
+  await a.checkout(l);await b.checkout(l);
   a.act('guess',0);b.act('guess',1);a.act('exit');
   const flag=await b.snapshot(s=>s.players[0].left);assert.equal(flag.phase,'field');
   b.act('exit');
@@ -93,6 +86,7 @@ test('host migration in staging and disconnect during a run do not stall results
   a.send({kind:'leave'});const changed=await b.packet('lobby');assert.equal(changed.host,B);
   a.send({kind:'join',name:'Пост',code:room.code});await b.packet('lobby');
   b.send({kind:'start'});await b.packet('start');
+  await b.checkout(level(b.state.map,true));
   a.socket.close();await once(a.socket,'close');
   await b.snapshot(s=>s.players[1].disconnect);b.act('exit');
   assert.equal((await b.snapshot(s=>s.phase==='end')).players[1].dead,true);
@@ -118,11 +112,14 @@ test('real co-op: both see pickup, impact, drawer, sink, doors and water persist
   a.send({kind:'start'});
   let state=(await a.packet('start')).state;
   assert.deepEqual(state,(await b.packet('start')).state);
-  const l=level(0),{goods,fixtures}=l.house;
+  const l=level(0,true),{goods,fixtures}=l.house;
+  await a.enter(l);state=a.state;assert.ok(state.entryAt>0);
+  const atDoor=await b.snapshot(s=>s.time>=state.time);
+  assert.equal(+atDoor.open[l.entrance.id],1);
   const who=()=>state.players.find(x=>x.id===A);
   const input=(yaw,pitch=0,z=0)=>a.send({kind:'input',x:0,z,run:z>0,yaw,pitch});
   async function update(check=()=>true){
-    const previous=state.time;
+    const previous=Math.max(state.time,a.state.time);
     state=await a.snapshot(v=>v.time>previous&&check(v));return state;
   }
   async function walk(x,z){
@@ -142,7 +139,7 @@ test('real co-op: both see pickup, impact, drawer, sink, doors and water persist
   await walk(mug.x,mug.z+1.17);
   const held=await use(mug,-.53,r=>r.players[0].carry===mug.id);
   assert.equal(held.loose[mug.id].owner,A);
-  input(Math.PI*.5,-.06);a.act('trigger');
+  input(Math.PI*.5,-.06);a.act('drop');
   const thrown=await update(r=>r.loose[mug.id].air);
   await b.snapshot(r=>r.time>=thrown.time&&r.loose[mug.id].air);
   const landing=await update(r=>!r.loose[mug.id].air);
@@ -153,8 +150,9 @@ test('real co-op: both see pickup, impact, drawer, sink, doors and water persist
   await use(drawer,-.72,r=>r.fittings[drawer.id]);
   await walk(6.4,11.34);await walk(6.4,6.4);await walk(8.42,6.4);
   const door=l.doors.find(d=>d.a===4&&d.b===5);
-  if(!state.open[door.id])await use(door,0,r=>r.open[door.id]);
-  await walk(10.61,6.4);await walk(10.58,5.37);
+  if(+state.open[door.id]<.56)await use(door,0,r=>r.open[door.id]>.85);
+  // Walk past the free end of the open panel before turning to the sink.
+  await walk(11.25,6.4);await walk(11.25,5.14);await walk(10.58,5.14);
   const tap=fixtures.find(f=>f.kind==='tap'),cabinet=fixtures.find(f=>f.kind==='cupboard');
   await use(cabinet,-.8,r=>r.fittings[cabinet.id]);
   await use(tap,-.31,r=>r.fittings[tap.id]);

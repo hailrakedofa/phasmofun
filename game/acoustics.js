@@ -11,7 +11,7 @@ export function footRadius(p,listener){
   return (listener===28?[10,15,30]:[2.5,5,7.5])[i];
 }
 export function surface(l,p){
-  const r=l.rooms[l.roomAt(p)];if(!r)return 'wood';
+  const r=l.rooms[l.roomAt(p)];if(!r)return l.arrival?.zone(p)==='van'?'vinyl':'concrete';
   if('FC'.includes(r.type))return 'tile';
   if(l.map.year===1971)return 'concrete';
   if(l.map.year===1963)return 'vinyl';
@@ -32,7 +32,7 @@ export function emitStep(field,p,ghost=false,speed=1.7){
   const id=ghost?'track':p.id;
   let foot=m.feet.get(id);
   if(!foot){foot={left:false,take:0};m.feet.set(id,foot)}
-  foot.left=!foot.left;foot.take=(foot.take+1+Math.floor(m.rhythm()*7))%8;
+  foot.left=!foot.left;foot.take=(foot.take+1+Math.floor((ghost?m.soleRand:m.playerRand)()*7))%8;
   const step=field.event(ghost?'foot':'step',p,mode);
   step.floor=surface(field.l,p);step.side=foot.left?-1:1;step.take=foot.take;
   if(ghost){
@@ -71,6 +71,7 @@ function around(l,s,a,b){
     queue.sort((a,b)=>(a.len+3*a.loss)-(b.len+3*b.loss));
     const q=queue.shift();if(q.room===to)return {...q,len:q.len+distance(q.p,b)};
     for(const v of l.doors){
+      if(v.exterior)continue;
       const room=v.a===q.room?v.b:v.b===q.room?v.a:-1;if(room<0)continue;
       const len=q.len+distance(q.p,v),loss=q.loss+.23+.86*(1-(+s.open[v.id]));
       if(cost[room]<=len+3*loss)continue;
@@ -86,7 +87,9 @@ export function soundPath(l,s,a,b,yaw,max=20){
   const direct=l.clear(a,b,s.open,s);
   const detour=!direct&&around(l,s,a,b);
   const shell=(!direct&&l.house.closets.some(f=>inside(f,a)!==inside(f,b)))?.9:0;
-  const depth=direct?0:(detour?.loss??.58)+shell;
+  const threshold=l.entrance&&!!l.arrival.zone(a)!==!!l.arrival.zone(b)?
+    .31+1.36*(1-(+s.open[l.entrance.id])):0;
+  const depth=direct?0:(detour?.loss??.58)+shell+threshold;
   const len=d+Math.max(0,(detour?.len??d)-d)*.55;
   const point=detour?.first||b;
   const x=point.x-a.x,z=point.z-a.z;

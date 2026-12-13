@@ -26,7 +26,7 @@ function guide(f,q){
       assert.ok(frames++<1500,'stuck on route at '+JSON.stringify([p.x,p.z,step]));
       face(p,step);f.setInput(p.id,{yaw:p.yaw,z:1});
       const target=focus(l,f.s,p);
-      if(target?.kind==='door'&&!f.s.open[target.id])command(f,'use');
+      if(target?.kind==='door'&&+f.s.open[target.id]<.56)command(f,'use');
       f.step(1/60);
     }
   }

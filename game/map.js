@@ -1,4 +1,6 @@
-import {blinds,panel,inside} from './hinges.js';
+import {blinds,doorHits,doorCuts,doorTarget,inside} from './hinges.js';
+import {arrival} from './arrival.js';
+import {gearTarget} from './kit-state.js';
 import {housePlan,houseTarget,walkClear} from './house.js';
 import {clamp,distance} from './rules.js';
 export const size=6.4, half=3.2, height=3.12, opening=1.94;
@@ -40,7 +42,7 @@ const kits={
   S:[['crates',-2.11,-2.06,1.57,1.57],['shelf',-2.85,1.96,.5,1.65],['crates',2.12,2.08,1.56,1.54]]
 };
 export const region=(x,z,w,d)=>({x,z,w,d,x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2});
-export function level(index=0){
+export function level(index=0,exterior=false){
   const map=maps[index],rooms=[],walls=[],doors=[],solids=[],interact=[],props=[],dictionary={};
   map.grid.forEach((row,z)=>[...row].forEach((type,x)=>{
     if(type==='-')return;
@@ -48,7 +50,8 @@ export function level(index=0){
     dictionary[x+','+z]=id;
     rooms.push({x:x*size,z:z*size,id,type,name:map.names[id],links:[],outer:[]});
   }));
-  const entry=rooms[map.entry];
+  const entry=rooms[map.entry],outside=exterior?arrival(entry):null;
+  let entrance=null;
   for(const r of rooms){
     const {x,z,id}=r;
     for(const [dx,dz] of [[1,0],[0,1],[-1,0],[0,-1]]){
@@ -62,6 +65,12 @@ export function level(index=0){
         const box=region(cx+offset*(alongX?1:0),cz+offset*(alongX?0:1),alongX?span:.15,alongX?.15:span);
         walls.push({...box,alongX,outer,dx,dz,id});solids.push(box);
       };
+      if(outside&&outer&&r===entry&&dz===1){
+        const span=(size-opening)/2;
+        piece(half-span/2,span+.01);piece(-half+span/2,span+.01);
+        entrance={...region(cx,cz,opening,.14),alongX:true,a:id,b:-1,arch:false,exterior:true};
+        continue;
+      }
       if(!link){piece(0,size+.15);continue}
       r.links.push(across);rooms[across].links.push(id);
       const span=(size-opening)/2;
@@ -90,21 +99,28 @@ export function level(index=0){
     if(map.box===id)interact.push({kind:'box',id,x:x-1.31,z:z+3,radius:1.85});
     if(map.seal===id)interact.push({kind:'ritual',id,x:x-1.4,z:z-3,radius:1.9});
   }
-  const exit={kind:'exit',id:entry.id,x:entry.x,z:entry.z+2.98,radius:2.12};
+  if(entrance){
+    entrance.id=doors.length;doors.push(entrance);
+    interact.push({...entrance,kind:'door',radius:2.18});
+  }
+  const exit=outside?.checkout??{kind:'exit',id:entry.id,x:entry.x,z:entry.z+2.98,radius:2.12};
   interact.push(exit);
   const roomAt=(p)=>dictionary[Math.round(p.x/size)+','+Math.round(p.z/size)];
   const zones=rooms.map(r=>solids.filter(s=>Math.abs(r.x-s.x)<=half+s.w/2+.5&&Math.abs(r.z-s.z)<=half+s.d/2+.5));
   const free=(p,r=.23,opened=null)=>{
     const zone=zones[roomAt(p)];
-    return !!zone&&!zone.some(b=>hits(p,r,b))&&(!opened||!doors.some((b,i)=>{const q=panel(b,opened[i]);return q&&hits(p,r,q)}));
+    const ground=zone?!zone.some(b=>hits(p,r,b)):outside?.free(p,r);
+    return !!ground&&(!opened||!doors.some((b,i)=>doorHits(b,opened[i],p,r)));
   };
-  const clear=(p,q,opened=null,state=null,ignore=-1)=>{
+  const clear=(p,q,opened=null,state=null,ignore=-1,skipDoor=-1)=>{
+    if(outside&&!outside.clear(p,q))return false;
     if(state&&blinds(house,state,p,q,ignore))return false;
-    if(opened&&doors.some((b,i)=>{const gate=panel(b,opened[i]);return gate&&cuts(p,q,gate)}))return false;
+    if(opened&&doors.some((b,i)=>i!==skipDoor&&doorCuts(b,opened[i],p,q)))return false;
     return !walls.some(w=>cuts(p,q,w));
   };
   const house=housePlan({props,rooms});
-  return {house,map,rooms,walls,doors,solids,props,interact,roomAt,free,clear,exit,entry,spawn:{x:entry.x,z:entry.z+1.85}};
+  return {house,map,rooms,walls,doors,solids,props,interact,roomAt,free,clear,exit,entry,entrance,arrival:outside,
+    spawn:outside?.spawn??{x:entry.x,z:entry.z+1.85}};
 }
 function hits(p,r,b){return p.x>b.x0-r&&p.x<b.x1+r&&p.z>b.z0-r&&p.z<b.z1+r}
 function cuts(a,b,w){
@@ -118,13 +134,24 @@ export function move(level,p,dx,dz,opened=null,state=null){
   if(can({x:p.x,z:p.z+dz}))p.z+=dz;
 }
 // A* over a 32 cm lattice, followed by a collision-tested line-of-sight shortcut.
-// Ghosts can slide a door open; the walls and furniture remain solid.
-export function route(l,p,q){
+// Routing can plan through a doorway; opening the actual leaves is a separate action.
+export function route(l,p,q,avoidDoor=-1){
   if(!q||distance(p,q)<.08)return [];
   const cell=.32,point=(x,z)=>({x:x*cell,z:z*cell});
+  // A door may be opened, but both leaves remain obstacles at the stops.
+  // Plan against their final geometry, including swept diagonal shortcuts.
+  const allOpen=l.doors.map(g=>g.id!==avoidDoor&&!g.exterior);
+  // Keep waypoints clear of the sweep when approaching a handle from the
+  // pull side. A corner-cutting route must not put the actor inside its arc.
+  const valid=p=>l.free(p,.235,allOpen)&&!l.doors.some(g=>{
+    if(g.arch)return false;
+    const forward=(g.alongX?p.z-g.z:p.x-g.x)*(g.exterior?-1:1);
+    const lateral=Math.abs(g.alongX?p.x-g.x:p.z-g.z);
+    return forward>0&&forward<1.22&&lateral>.24&&lateral<1.21;
+  });
   function safe(a,b){
     const steps=Math.ceil(distance(a,b)/.15);
-    for(let n=1;n<=steps;n++)if(!l.free({x:a.x+(b.x-a.x)*n/steps,z:a.z+(b.z-a.z)*n/steps},.225))return false;
+    for(let n=1;n<=steps;n++)if(!valid({x:a.x+(b.x-a.x)*n/steps,z:a.z+(b.z-a.z)*n/steps}))return false;
     return true;
   }
   if(safe(p,q))return [{x:q.x,z:q.z}];
@@ -132,7 +159,7 @@ export function route(l,p,q){
     let x=Math.round(a.x/cell),z=Math.round(a.z/cell),best=null,d=Infinity;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const b=point(x+i,z+j),gap=distance(a,b);
-      if(gap<d&&l.free(b,.225)){d=gap;best={x:x+i,z:z+j}}
+      if(gap<d&&valid(b)){d=gap;best={x:x+i,z:z+j}}
     }return best;
   };
   const start=nearest(p),end=nearest(q);if(!start||!end)return [];
@@ -144,7 +171,7 @@ export function route(l,p,q){
     const a=todo[k];todo[k]=todo[todo.length-1];todo.pop();
     if(a.x===end.x&&a.z===end.z){
       const raw=[];for(let b=a;b;b=b.parent)raw.unshift(point(b.x,b.z));
-      if(l.free(q,.22))raw.push({x:q.x,z:q.z});
+      if(valid(q))raw.push({x:q.x,z:q.z});
       const simple=[];let anchor=p;
       for(let i=1;i<raw.length;i++)if(!safe(anchor,raw[i])){anchor=raw[i-1];simple.push(anchor)}
       simple.push(raw.at(-1));return simple;
@@ -152,8 +179,8 @@ export function route(l,p,q){
     if(a.g>cost.get(key(a.x,a.z)))continue;
     for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
       const x=a.x+dx,z=a.z+dz,g=a.g+(dx*dz?Math.SQRT2:1),index=key(x,z);
-      if(g>=(cost.get(index)??Infinity)||!l.free(point(x,z),.225))continue;
-      if(dx*dz&&(!l.free(point(x,a.z),.225)||!l.free(point(a.x,z),.225)))continue;
+      if(g>=(cost.get(index)??Infinity)||!valid(point(x,z)))continue;
+      if(dx*dz&&(!valid(point(x,a.z))||!valid(point(a.x,z))))continue;
       cost.set(index,g);
       todo.push({x,z,g,f:g+Math.hypot(x-end.x,z-end.z),parent:a});
     }
@@ -168,13 +195,22 @@ export function focus(l,s,p){
   const refuge=l.house.closets.find(a=>inside(a,p));
   if(refuge)return {kind:'closet',id:refuge.room,inside:true};
   if(p.dead||p.left)return null;
+  const device=gearTarget(l,s,p);
+  if(device)return device;
   let best=null,score=Infinity;
-  for(const x of [...l.interact,s.key,s.items.book].filter(Boolean)){
+  for(const x of [...l.interact,s.key,s.kit?null:s.items.book].filter(Boolean)){
+    if(x.kind==='door'){
+      const q=doorTarget(l,s,p,x);
+      if(q&&q.score<score){best=q;score=q.score}
+      continue;
+    }
     const d=distance(p,x),angle=facing(p,x);
     if(d>x.radius||d>.72&&angle<.28)continue;
+    if(s.kit&&x.kind==='exit'&&(angle<.78||Math.abs((p.pitch||0)-Math.atan2(x.y-(p.crouch?1.084:1.616),d))>.5||!l.clear(p,x,s.open,s)))continue;
+    if(s.kit&&x.kind!=='key'&&x.kind!=='exit'&&x.kind!=='closet'&&((p.pitch||0)<-.68||angle<.49))continue;
     if(x.kind==='closet'&&(p.z-x.z<-.02||Math.abs(p.x-x.x)>.85&&d<1.1))continue;
     if(!['door','exit'].includes(x.kind)&&!l.clear(p,x,s.open,s,x.kind==='closet'?s.wardrobes[x.id]:-1))continue;
-    const priority=d-angle*.68+(x.kind==='door'&&s.open[x.id]?.3:0);
+    const priority=d-angle*.68;
     if(priority<score){best=x;score=priority}
   }
   if(best&&['closet','key','book'].includes(best.kind)&&score<.25)return best;

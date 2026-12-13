@@ -1,3 +1,4 @@
+import {stationLight,stationFog} from './arrival-light.js';
 import {archive} from './records.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -6,7 +7,7 @@ export function makeSurface(sheet){
   return new T.ShaderMaterial({
     side:T.DoubleSide,
     uniforms:{
-      scan:{value:archive.diffuse},relief:{value:archive.normal},survey:{value:archive.meshes.size?1:0},
+      station:{value:new T.Vector3()},scan:{value:archive.diffuse},relief:{value:archive.normal},survey:{value:archive.meshes.size?1:0},
       lightMatrix:{value:new T.Matrix4()},shadowIndex:{value:-100},occluders:{value:null},
       sheet:{value:sheet}, lamps:{value:Array.from({length:12},()=>new T.Vector4(999,999,0,0))},
       partner:{value:new T.Vector4(0,0,0,0)},aim:{value:new T.Vector3()},
@@ -28,7 +29,7 @@ export function makeSurface(sheet){
       uniform vec4 lamps[12];uniform sampler2D sheet,scan,relief,shadowMapLocal,occluders;
       uniform float torch,uvLight,night,lens,pulse,clock,hands,studio,baked,survey,shadowIndex;
       uniform vec4 partner;uniform vec3 aim;
-      uniform vec3 direction,ether,laser,grade,flame;
+      uniform vec3 direction,ether,laser,grade,flame,station;
       uniform mat4 lightMatrix;
       const vec3 grey=vec3(.26,.64,.10);
       float rand(vec2 p){
@@ -159,6 +160,7 @@ export function makeSurface(sheet){
           if(farEdge<3.21)direct+=vec3(.93,.546,.228)*b*field.a*(1.-smoothstep(.04,.833,abs(world.y-1.09)))*(.49+.71*max(0.,n.y));
           ambient+=b*mix(warmth,vec3(.82,.76,.72),.33)*(.196+.067*n.y+.084*max(0.,-n.y));
         }
+        ${stationLight}
         if(studio>.5){
           vec3 key=vec3(-.342,1.22,-.254)-world;
           float r2=dot(key,key);vec3 a=normalize(key);
@@ -228,7 +230,7 @@ export function makeSurface(sheet){
         col=col/(.862+col*.399);
         col=pow(max(col,vec3(.0)),vec3(1.065));
         if(night>.0){float b=dot(col,vec3(.21,.74,.05));col=mix(col,vec3(.718,.982,.885)*pow(b,.77)*1.09,night);}
-        col=mix(col,vec3(.075,.101,.128),smoothstep(3.,19.,d)*.83);
+        ${stationFog}
         col+=(rand(gl_FragCoord.xy)-.5)*(.011+.013*night);
         gl_FragColor=vec4(col*grade*lens,1.);
       }`

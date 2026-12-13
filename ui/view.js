@@ -1,3 +1,4 @@
+import {buildArrival} from './arrival.js';
 import {fitKit,levelOfDetail,motion,movePart} from './kit.js';
 import {buildHouse,animateHouse,handObjects,types,portable} from './house.js';
 import * as T from 'three';
@@ -7,7 +8,8 @@ import {makeSurface,Batch} from './surface.js';
 import {buildWorld,studio,glowTexture,halo,label,bakeFloor} from './world.js';
 import {device,held,lcd,revenant,partner} from './actors.js';
 import {randFrom,clamp} from '../game/rules.js';
-import {slideLength} from '../game/hinges.js';
+import {maxArc,swingSign} from '../game/hinges.js';
+import {drawKit} from './kit-world.js';
 import {lit} from '../game/field.js';
 import {ripple} from '../game/veil.js';
 import {setupPresence,present} from './presence.js';
@@ -44,7 +46,7 @@ function dust(r=4){
 export const heldIndex=(s,p)=>p.carry==null?p.tool:10+types.indexOf(s.loose[p.carry].type);
 function meter(model,p,index,t){
   if(!model?.userData.display)return;
-  const readings=[p.sample>t?'…':p.temp===null?'--.-':p.temp.toFixed(1),String(p.meter),null,
+  const readings=[p.temp===null?'…':p.temp.toFixed(1),String(p.meter),null,
     p.radio>t?p.reading:'87.6',String(p.film)+' REC'];
   lcd(model,p.on?readings[index]:'OFF',['TEMP   °C','EMF   /5','','FM  MHz','NIGHT'][index]);
 }
@@ -55,7 +57,7 @@ export function dressPartner(item,mat,s,mate,far=false,soft=false,check=null){
   let model=rig.cache.get(index);
   if(!model){
     model=new T.Group();
-    if(!fitKit(model,index,mat,true)){
+    if(index>=0&&!fitKit(model,index,mat,true)){
       model=index<10?held(index,mat,true):portable(types[index-10],mat);
     }
     model.traverse(o=>{if(o.material===mat)o.layers.enable(2)});
@@ -67,7 +69,7 @@ export function dressPartner(item,mat,s,mate,far=false,soft=false,check=null){
     rig.current=model;model.visible=true;
   }
   const t=s.time,pose=motion(mate,t,soft);
-  model.visible=!pose.empty;
+  model.visible=index>=0&&!pose.empty;
   if(rig.hood){rig.hood.rotation.x=-(mate.pitch||0)*.56;levelOfDetail(rig.hood,far)}
   levelOfDetail(model.userData.kit,far);
   meter(model,mate,index,t);movePart(model,pose,mate,t);
@@ -83,7 +85,7 @@ export function dressPartner(item,mat,s,mate,far=false,soft=false,check=null){
 export class View {
   constructor(canvas,settings){
     this.settings=settings;
-    this.gl=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+    this.gl=new T.WebGLRenderer({canvas,antialias:settings.render!=='low',alpha:false,powerPreference:'high-performance'});
     this.gl.autoClear=false;this.gl.setClearColor(0x101619);
     const sheet=atlas();
     this.tex=glowTexture();this.mat=makeSurface(sheet);this.handMat=makeSurface(sheet);this.handMat.uniforms.hands.value=1;
@@ -115,13 +117,15 @@ export class View {
     if(this.scene)dispose(this.scene,[this.mat,this.tex,this.check?.surface,...this.prints]);
     this.floorMap?.dispose();this.floorMap=null;
     for(const m of this.skin||[])m?.dispose();this.skin=null;this.lastGhost=null;this.observer=null;
-    this.scene=null;this.world=null;this.currentMap=null;this.grips=null;
+    this.scene=null;this.world=null;this.arrival=null;this.currentMap=null;this.grips=null;
   }
   load(l){
     this.disposeField();this.l=l;
     this.world=buildWorld(l,this.mat,this.tex);this.floorMap=bakeFloor(l);
     const sc=this.scene=new T.Scene();sc.add(this.world.group);
-    this.house=buildHouse(l,sc,this.mat,this.tex);
+    if(l.arrival)this.arrival=buildArrival(l,sc,this.mat,this.tex);
+    this.house=buildHouse(l,sc,this.mat,this.tex);this.fieldKit=[];
+    this.world.interior.add(...this.house.fixtures);
     this.motes=dust();sc.add(this.motes);this.models=[0,1,2].map(i=>revenant(this.mat,this.tex,i));sc.add(...this.models);setupPresence(this);
     this.fly=Array.from({length:5},()=>{
       const b=new Batch().cyl(0,0,0,.064,.142,0xe3dac5,11).cyl(0,.035,0,.082,.027,0x808c80,11)
@@ -260,17 +264,23 @@ export class View {
       const spill=u.torch.value*Math.max(0,delta.normalize().dot(u.direction.value))**14/(1+len*len*.038);
       sign.material.color.setScalar(Math.min(.83,base*base+spill*.48+(night?.2:0)));
     }
-    for(const {mesh,g}of world.slides){
-      const slide=+s.open[g.id]*slideLength,k=this.reset||p.handle?.kind==='door'&&p.handle.id===g.id?1:1-Math.exp(-dt*10);
-      mesh.position.x+=(g.x+(g.alongX?slide:0)-mesh.position.x)*k;
-      mesh.position.z+=(g.z+(g.alongX?0:slide)-mesh.position.z)*k;
+    // Only cull an opaque, physically shut portal after the last interpolated
+    // degree of both leaves has closed. The jamb is a separate draw.
+    let seeInside=!l.entrance||cam.position.z<=l.entrance.z+.3;
+    for(const {mesh,g,ang,side}of world.leaves){
+      const aim=ang+side*swingSign(g)*maxArc*(+s.open[g.id]);
+      const blend=this.reset||soft||p.handle?.kind==='door'&&p.handle.id===g.id?1:1-Math.exp(-dt*18);
+      mesh.rotation.y+=(aim-mesh.rotation.y)*blend;
+      if(g.exterior&&(s.open[g.id]||Math.abs(mesh.rotation.y-ang)>.001))seeInside=true;
     }
+    world.interior.visible=seeInside;
+    drawKit(this,s,p,dt,meter);
     animateHouse(this,s,p,dt);
     this.reset=false;
     for(const [name,m]of Object.entries(this.devices)){
       const q=name==='key'?s.key:s.items[name];m.visible=!!q&&(name!=='ward'||s.charges.ward>0);
       if(m.visible){
-        m.position.set(q.x,.021,q.z);
+        m.position.set(q.x,(q.base??.015)+.006,q.z);
         if(q.hand&&!soft){
           const a=clamp((t-q.placed-.16)/.36,0,1),u=a*a*(3-2*a);
           if(a<1){
@@ -366,7 +376,7 @@ export class View {
       item.userData.sign.lookAt(cam.position);
     }
     this.motes.position.set(p.x,1.45,p.z);this.motes.rotation.y=t*.018;
-    this.captureShadow(s,p);
+    this.arrival?.update(s,p,dt,cfg);this.captureShadow(s,p);
     this.check?.inspect('world',this.scene,cam);this.check?.lights(cam);
     this.gl.clear();this.gl.render(this.scene,cam);
     if(p.hidden===null&&!p.dead&&!p.left){
@@ -385,6 +395,7 @@ export class View {
       for(let i=0;i<this.tools.length;i++)this.tools[i].visible=i===index&&!(this.reach&&pose.empty);
       if(this.grips!==index){this.grips=index;this.equip=soft?0:.11}
       this.equip*=Math.exp(-dt*13);
+      if(model){
       const wide=Math.min(1.47,cam.aspect);
       model.position.set(.189*wide,-.175-walk*.32-this.equip,-.525);
       if(cam.aspect<.9)model.position.set(.094,-.209-this.equip,-.589);
@@ -394,6 +405,7 @@ export class View {
       model.rotation.set(-.184+walk+pose.pitch,-.332+walk*.44,-.029+pose.roll+breath);
       movePart(model,pose,p,t);meter(model,p,index,t);
       if(index===0&&!pose.empty&&this.equip<.021)this.check?.inspect('hands',this.arms,this.handCam);
+      }
       this.gl.clearDepth();this.gl.render(this.arms,this.handCam);
     }
     this.frameTime+=dt;this.frames++;

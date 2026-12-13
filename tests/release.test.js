@@ -37,8 +37,9 @@ test('portable Render config, static build contract, private invites and secure 
   assert.equal(socketURL(site),'wss://co-op.example.invalid/air');
   assert.equal(socketURL('http://127.0.0.1:10000'),'ws://127.0.0.1:10000/air');
   for(const bad of [null,[],{kind:'start',map:1},{kind:'action',act:'guess',value:24},
-    {kind:'input',yaw:Infinity,x:0,z:0},{kind:'action',act:'use',value:0},
+    {kind:'input',yaw:Infinity,x:0,z:0},{kind:'action',act:'use',value:15},{kind:'action',act:'select',value:3},
     {kind:'input',x:0,z:0,yaw:0,secret:'x'},{kind:'join',code:id,key:'bad'}])assert.equal(validPacket(bad),false);
+  for(const value of [0,14])assert.equal(validPacket({kind:'action',act:'use',value}),true);
   assert.ok((await file('dist/v'+protocol+'/main.js')).includes('PF-GL2-02'));
 });
 test('real production origin over isolated loopback: exact Host, WSS policy and upgrade, schema rejection and admission limits',async t=>{

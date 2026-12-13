@@ -153,7 +153,8 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
       if(p.kind==='leave'){detach(c,true);return}
       if(!r.game&&p.kind==='start'&&c.slot===hostOf(r)){
         const team=r.slots.map(({id,name})=>({id,name}));
-        r.game=new Field({map:r.map,mode:r.mode,team});
+        r.game=new Field({map:r.map,mode:r.mode,team,arrival:true});
+        r.lastFrame=now();r.remainder=0;r.nextUpdate=r.lastFrame;
         for(const a of r.game.s.players)a.disconnect=!r.slots.find(v=>v.id===a.id).conn;
         broadcast(r,{kind:'start',state:r.game.s});return;
       }
@@ -187,12 +188,19 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
         for(const slot of r.slots){const c=slot.conn;if(c){c.room=c.slot=null;c.close(4002,'Expired')}}
         continue;
       }
-      if(!r.game||r.finished||!hostOf(r))continue;
+      if(!r.game||r.finished)continue;
+      if(!hostOf(r)){r.lastFrame=t;continue}
       for(const {conn,id} of r.slots)if(!conn||t-conn.lastInput>500){
         r.game.cancel(id);const a=r.game.inputs[id];if(a){a.x=0;a.z=0;a.run=false}
       }
-      r.game.step(1/30);
-      if(frame%2===0||r.game.s.phase==='end')publish(r);
+      // setInterval is only a wake-up signal. On a busy machine a nominal
+      // 33 ms callback can be >45 ms; hazards and recovery still use full seconds.
+      const elapsed=Math.min(300,Math.max(0,t-r.lastFrame));r.lastFrame=t;
+      r.remainder+=elapsed*.03;
+      while(r.remainder>=1&&r.game.s.phase!=='end'){r.game.step(1/30);r.remainder--}
+      if(t>=r.nextUpdate||r.game.s.phase==='end'){
+        publish(r);r.nextUpdate=Math.max(t,r.nextUpdate+1000/15);
+      }
     }
   },1000/30);
   try{await new Promise((resolve,reject)=>{http.once('error',reject);http.listen(port,host,resolve)})}

@@ -23,7 +23,7 @@ const sound=new AudioDesk(cfg);
 let view,screenName='home',layer='',back='',map=0,mode=0,uid='solo',solo=null,s=null,l=null;
 let choice=null,marks={},recorded=0,tab=0,network=null,roster=null,username='Оператор';
 let yaw=0,pitch=0,keys={},stick={x:0,z:0},touchRun=false,touchCrouch=false;
-let acc=0,previous=0,menuFrame=0,lastSend=0,lastHud=0,finished=false,slotTimer=0;
+let acc=0,previous=0,menuFrame=0,lastSend=0,lastHud=0,lastScene=0,finished=false,slotTimer=0;
 const remote=location.protocol==='https:';
 const blankNotes=()=>({pins:[],note:'',zoom:1,room:null,filter:false});
 let notebook=blankNotes(),draftCode='',lastMap=0;
@@ -41,7 +41,7 @@ function tune(step=0){
   const selected=live.findIndex(q=>q.id===watchId);
   const i=(Math.max(0,selected)+step+live.length)%live.length;
   const q=live[i];watchId=q.id;
-  const place=l.rooms[l.roomAt(q)]?.name||'Внутри';
+  const place=l.rooms[l.roomAt(q)]?.name||(l.arrival?.zone(q)==='van'?'Фургон':'Двор');
   el('witnessName').textContent=q.name+' · '+place+(q.disconnect?' · Нет сигнала':'');
   for(const c of witness.querySelectorAll('button[data-act^="watchP"],button[data-act="watchNext"]'))c.disabled=live.length<2;
   return q;
@@ -145,14 +145,14 @@ function run(askLock=true){
   mouse.enter(askLock);
 }
 function bind(field){
-  clearWitness();s=field;mode=s.mode;map=s.map;l=solo?.l||level(s.map);screenName='ready';
-  notebook=blankNotes();choice=null;marks={};recorded=0;tab=0;cache={};yaw=.171;pitch=-.082;finished=false;
+  clearWitness();s=field;mode=s.mode;map=s.map;l=solo?.l||level(s.map,true);screenName='ready';
+  notebook=blankNotes();choice=null;marks={};recorded=0;tab=0;cache={};yaw=me().yaw;pitch=me().pitch;finished=false;
   sound.reset();lastHud=0;slotTimer=0;mouse.preferDrag=false;
   view.load(l);screen.hidden=true;hud.hidden=true;
   view.render(s,me(),yaw,pitch,.016);
 }
 function prepare(){
-  closeNet();uid='solo';solo=new Field({map,mode});bind(solo.s);
+  closeNet();uid='solo';solo=new Field({map,mode,arrival:true});bind(solo.s);
   showLayer('briefing',ui.briefing(l,mode,s.goals));
 }
 function pause(){
@@ -227,7 +227,7 @@ function evaluate(){
 function send(packet){if(network?.readyState===1)network.send(JSON.stringify(packet))}
 function form(error=''){showLayer('network',ui.lobbyForm(username,error,draftCode,remote))}
 function startNetwork(kind,previous=null){
-  if(!onlineBuild)return;
+  if(!onlineBuild||!view)return;
   if(!previous){
     username=el('nick').value.trim().slice(0,16)||'Оператор';
     draftCode=normalizeCode(el('roomCode').value);
@@ -291,8 +291,12 @@ function currentInput(){
 function action(act,value){
   if(!s||finished||me()?.dead||me()?.left)return;
   const p=me();
-  if(act==='use'&&focus(l,s,{...p,yaw,pitch})?.kind==='exit'&&s.phase==='field')return exitDialog();
-  if(act==='select')slotTimer=s.time+2.5;
+  if(act==='use'){
+    const q=focus(l,s,{...p,yaw,pitch});
+    if(q?.kind==='exit'&&s.phase==='field')return exitDialog();
+    if(q?.kind==='kit')value=q.id;
+  }
+  if(act==='select'||act==='drop'||act==='use')slotTimer=s.time+2.5;
   if(network){
     send({kind:'input',...currentInput()});send({kind:'action',act,value});
   }else{
@@ -329,6 +333,7 @@ function click(key){
     case 'trace':notebook.clue=arg;marks[arg]=Number(value);openJournal(0,true);break;
     case 'file':notebook.file=index;openJournal(5,tab===5&&innerWidth>720);break;
     case 'filter':notebook.filter=!notebook.filter;openJournal(tab,true);break;
+    case 'locate':notebook.room=null;notebook.zoom=Math.max(1.5,notebook.zoom);openJournal(1,true);break;
     case 'room':notebook.room=index;openJournal(1,true);break;
     case 'labels':case 'furniture':notebook[act]=notebook[act]===false;openJournal(1,true);break;
     case 'pin':{
@@ -364,12 +369,23 @@ function look(dx,dy){
   if(!playing())return;
   if(gesture?.kind==='grip'){
     gesture.pull=clamp(gesture.pull+(dx*gesture.axis+dy)*.0048*cfg.sensitivity,-1,1);
+    // Keep a free horizontal look while walking with a handle. Vertical travel
+    // is reserved for the latch so the crosshair does not dive into the floor.
+    yaw=(yaw+dx*.00175*cfg.sensitivity)%(Math.PI*2);
     return;
   }
   yaw=(yaw+dx*.0026*cfg.sensitivity)%(Math.PI*2);
   pitch=clamp(pitch-dy*.0026*cfg.sensitivity,-1.25,1.3);
 }
-function cycle(delta){action('select',(me().tool+delta+10)%10)}
+function cycle(delta){
+  if(!delta)return;
+  const p=me();
+  for(let k=1;k<=3;k++){
+    const i=(p.slot+delta*k+3)%3;
+    if(p.slots[i]!==null){action('select',i);return}
+  }
+  action('select',(p.slot+delta+3)%3);
+}
 document.addEventListener('keydown',e=>{
   const k=e.code;
   if(k==='F8'&&view?.check){
@@ -415,8 +431,8 @@ document.addEventListener('keydown',e=>{
   }
   if(['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(k))e.preventDefault();
   keys[k]=true;if(e.repeat)return;
-  if(/^Digit\d$/.test(k))action('select',(Number(k.slice(5))+9)%10);
-  const command={KeyF:'flash',KeyE:'use',KeyR:me().carry===null?'swing':'lower',KeyQ:'call',KeyG:'candle',KeyX:'off',Space:'trigger'}[k];
+  if(/^Digit[123]$/.test(k))action('select',Number(k.slice(5))-1);
+  const command={KeyF:'flash',KeyE:'use',KeyR:me().carry===null?'swing':'lower',KeyQ:'call',KeyG:'drop',KeyB:'candle',KeyX:'off',Space:'trigger'}[k];
   if(command)action(command);
   if(k==='KeyJ'||k==='Tab'||k==='KeyM')openJournal(k==='KeyJ'?0:k==='KeyM'?1:2);
   if(k==='KeyP')pause();
@@ -432,7 +448,26 @@ el('touch').addEventListener('pointerdown',e=>{
   if(cmd==='pause')pause();else if(cmd==='journal')openJournal();
   else if(cmd==='run'){touchRun=!touchRun;btn.classList.toggle('hold',touchRun)}
   else if(cmd==='crouch'){touchCrouch=!touchCrouch;btn.classList.toggle('hold',touchCrouch)}
-  else if(cmd==='context')action(me().carry===null?'swing':'lower');
+  else if(cmd==='context')action(me().carry!=null||me().tool>=0?'drop':'swing');
+  else if(cmd==='trigger'&&(me().carry!=null||canDrag(focus(l,s,{...me(),yaw,pitch})))){
+    if(gesture)return;
+    const id=e.pointerId;
+    let x=e.clientX,y=e.clientY;
+    btn.setPointerCapture(id);startGesture();
+    const drag=ev=>{
+      if(ev.pointerId!==id||gesture?.kind!=='grip')return;
+      look((ev.clientX-x)*1.81,(ev.clientY-y)*1.81);x=ev.clientX;y=ev.clientY;
+    };
+    const finish=ev=>{
+      if(ev.pointerId!==id)return;
+      btn.removeEventListener('pointermove',drag);
+      for(const type of ['pointerup','pointercancel','lostpointercapture'])btn.removeEventListener(type,finish);
+      if(ev.type==='pointerup')endGesture();
+      else if(gesture){gesture=null;action('cancel')}
+    };
+    btn.addEventListener('pointermove',drag);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])btn.addEventListener(type,finish);
+  }
   else if(cmd==='next'||cmd==='prev')cycle(cmd==='next'?1:-1);else action(cmd);
 });
 const pad=el('pad'),right=el('look');
@@ -453,16 +488,19 @@ function hudFrame(p){
   const r=l.roomAt(p),t=s.time,df=difficulty[s.mode],q=focus(l,s,{...p,yaw,pitch});
   const holding=p.carry===null?null:s.loose[p.carry];
   if(cfg.touch){
-    const ctx=el('contextAction');ctx.hidden=!holding&&q?.kind!=='closet';
-    ctx.textContent=holding?'Опустить':'Шкаф';el('touchTrigger').textContent=holding?'Бросить':'Прибор';
+    const ctx=el('contextAction');ctx.hidden=!holding&&p.tool<0&&q?.kind!=='closet';
+    ctx.textContent=holding||p.tool>=0?'Бросить':'Шкаф';el('touchTrigger').textContent=holding?'Замах':canDrag(q)?'Тянуть':'Прибор';
   }
   const danger=s.phase==='hunt'||s.phase==='grace';
-  const lamp=p.light?'Фонарь вкл.':'Фонарь выкл.';
-  paint('location','<strong>'+l.rooms[r].name+'</strong><span>'+lamp+' · '+(s.power?'Есть питание':'Нет питания')+'</span>');
+  const lamp=p.light?'Налобный свет вкл.':'Налобный свет выкл.';
+  const zone=l.arrival?.zone(p),area=zone==='van'?'Фургон':zone==='yard'?'Двор':l.rooms[r]?.name??'Вход';
+  const locationId=zone==='van'?-2:zone?-1:r,setup=s.entryAt+df.setup;
+  const outside=zone==='van'?'Пункт сбора':l.map.weather;
+  paint('location','<strong>'+area+'</strong><span>'+lamp+' · '+(zone?outside:s.power?'Есть питание':'Нет питания')+'</span>');
   paint('clock','<b class="record">REC</b> '+ui.time(t)+' &nbsp; Улики: '+s.marks.length+
     (cfg.fps?' · '+Math.round(view.fps)+' FPS':'')+(cfg.touch||!cfg.tutorial||t>18?'':'<br><span>J Журнал &nbsp; M План &nbsp; Esc Меню</span>'));
   paint('phase',danger&&!cfg.tutorial?'':s.phase==='grace'?'ЗАМКИ ЗАКРЫТЫ  ·  '+Math.ceil(s.phaseUntil-t):s.phase==='hunt'?
-    (s.figure?.stunned?'ПОТЕРЯЛ СЛЕД':'ОХОТА  ·  '+Math.ceil(s.phaseUntil-t)+' С'):t<df.setup?'Подготовка  '+ui.time(Math.ceil(df.setup-t)):'');
+    (s.figure?.stunned?'ПОТЕРЯЛ СЛЕД':'ОХОТА  ·  '+Math.ceil(s.phaseUntil-t)+' С'):s.entryAt===null?'Сборы':t<setup?'Подготовка  '+ui.time(Math.ceil(setup-t)):cfg.tutorial&&t<setup+7?'Подготовка окончена':'');
   el('phase').classList.toggle('urgent',danger&&cfg.tutorial);
   el('aim').classList.toggle('ready',!!q);el('slats').hidden=true;
   el('lens').classList.toggle('active',p.tool===4&&p.on);
@@ -472,29 +510,37 @@ function hudFrame(p){
   paint('prompt',groundTarget&&pitch>-.21&&s.players.length>1?'':ui.prompt(q,s,p));
   paint('notice',p.notice?.until>t?esc(p.notice.msg):'');
   const c=Math.ceil(p.calm),en=Math.round(p.energy*100/3);
-  paint('vitals','<div class="spread"><span>'+(p.cursed?'Проклятие':'Рассудок')+'</span>'+c+'%</div>'+
+  paint('vitals','<div class="spread"><span>'+(p.cursed?'Проклятие':p.strained?'Темнота · Рассудок':'Рассудок')+'</span>'+c+'%</div>'+
     '<div class="track"><i style="width:'+c+'%;background:'+(c>50?'var(--mint)':'var(--red)')+'"></i></div>'+
     '<span>'+(p.tired?'Одышка':'Выносливость')+'</span><div class="track run"><i style="width:'+en+'%"></i></div>');
   if(holding){
     el('belt').classList.remove('open');
-    paint('readout','<b>'+cargo[holding.type].name+'</b> '+(p.wind!=null?'Замах · '+Math.min(100,Math.round((s.time-p.wind)*100/.87))+'% · отпустите ЛКМ':cfg.touch?'В руке':'Зажмите ЛКМ · Бросить &nbsp; R · Опустить'));
+    paint('readout','<b>'+cargo[holding.type].name+'</b> '+(p.wind!=null?'Замах · '+Math.min(100,Math.round((s.time-p.wind)*100/.87))+'% · отпустите ЛКМ':cfg.touch?'В руке':'G · Бросить &nbsp; E · Поставить'));
     paint('hints',danger&&cfg.tutorial?'X — отключить приборы · Разорвите видимость':'');
     return;
   }
-  paint('belt',ui.belt(p.tool));
+  paint('belt',ui.belt(p.slot,p.slots.map(id=>s.kit[id]?.tool??-1)));
   el('belt').classList.toggle('open',(slotTimer>t||cfg.tutorial&&t<4)&&!danger&&p.hidden===null);
-  let extra=['','','','','','','','','',''][p.tool];
+  if(p.tool<0){
+    const count=p.slots.filter(n=>n!==null).length;
+    paint('readout','<b><i>'+(p.slot+1)+'</i>Пусто</b><span class="value">'+count+' / 3</span> '+(count?'1–3 · Выбрать':'E · Взять'));
+    paint('hints',cfg.tutorial||p.hidden!==null||mouse.mode==='manual'?ui.hint(l,s,p,choice,mouse.mode==='manual'):'');
+    return;
+  }
+  let extra='';
   if(!p.on&&p.tool<=4)extra='Выкл.';
-  else extra=[p.sample>t?'Замер…':p.temp===null?'':p.temp.toFixed(1)+' °C'+(p.measured!==r?' *':''),
+  else extra=[p.temp===null||p.measured!==locationId?'Замер…':p.temp.toFixed(1)+' °C',
     p.meter+' / 5','',p.radio>t?p.reading:'87,6',p.film+' кадр.',s.items.dots?'На полу':'',s.items.book?'На полу':'',s.charges.ward,s.charges.sage,s.charges.salt][p.tool];
-  const mode=p.tool<=4&&!p.on?'Включить':gear[p.tool][1];
-  paint('readout','<b><i>'+(p.tool+1)%10+'</i>'+gear[p.tool][0]+'</b><span class="value">'+esc(extra)+'</span> '+(cfg.touch?'':'ЛКМ · ')+mode);
+  const live=p.tool===0&&p.on;
+  const mode=live?'Автозамер':p.tool<=2?p.on?'Выключить':'Включить':gear[p.tool][1];
+  paint('readout','<b><i>'+(p.slot+1)+'</i>'+gear[p.tool][0]+'</b><span class="value">'+esc(extra)+'</span> '+(cfg.touch||live?'':'ЛКМ · ')+mode);
   paint('hints',cfg.tutorial||p.hidden!==null||mouse.mode==='manual'?ui.hint(l,s,p,choice,mouse.mode==='manual'):slotTimer>t?gear[p.tool][2]:'');
 }
 function frame(now){
-  const dt=Math.min(.1,Math.max(.001,(now-previous)/1000));previous=now;
+  const elapsed=Math.min(.35,Math.max(.001,(now-previous)/1000)),dt=Math.min(.1,elapsed);previous=now;
   if(screenName==='home'){
-    if(now-menuFrame>42){view.menu(now*.001,map);menuFrame=now}
+    // A covered menu is a frozen background, not a second 3D scene.
+    if(!layer&&!document.hidden&&now-menuFrame>42){view.menu(now*.001,map);menuFrame=now}
   }else if(screenName==='lost'&&s){
     finalFrame(now,dt);
   }else if(screenName==='watch'&&s){
@@ -508,13 +554,19 @@ function frame(now){
       pitch=clamp(pitch+(+!!keys.ArrowUp-+!!keys.ArrowDown)*speed,-1.25,1.3);
     }
     if(network&&now-lastSend>42&&!p.left&&!p.dead){send({kind:'input',...currentInput()});lastSend=now}
-    if(solo&&playing()&&!mouse.waiting){
-      solo.setInput(uid,currentInput());acc+=dt;
+    if(solo&&playing()){
+      // Explicit overlays pause solo. Reacquiring the pointer on an otherwise live screen must not stop the clock.
+      solo.setInput(uid,mouse.waiting?{yaw,pitch}:currentInput());acc+=elapsed;
       while(acc>=1/60){solo.step(1/60);acc-=1/60}
       evaluate();
     }
     if(screenName==='play'&&!finished&&(playing()||network||layer==='settings')){
-      view.render(s,p,yaw,pitch,dt,!!network);
+      // Keep the simulation, input, clocks and sound live in a group, but
+      // spend few frames on a scene obscured by the journal or recovery card.
+      const obscured=network&&(layer||mouse.waiting);
+      if(!obscured||now-lastScene>=205||s.phase!=='field'){
+        view.render(s,p,yaw,pitch,dt,!!network);lastScene=now;
+      }
       if(now-lastHud>=50){hudFrame(p);lastHud=now}
       if(!p.dead&&!p.left)sound.frame(s,p,yaw,l);
     }
@@ -527,13 +579,24 @@ function fatal(error){
   showLayer('fatal',dialog('Не удалось открыть сцену','<p>Проверьте, что в браузере доступен WebGL 2 и включено аппаратное ускорение. Затем обновите вкладку.</p><p class="mono">'+esc(detail.slice(0,210))+'</p>', '',false,'',false));
 }
 try{
+  // A guest can type while the atlas and models arrive. Joining is enabled
+  // only after the renderer is ready so a fast host cannot beat initialization.
+  const invite=onlineBuild?inviteCode(location.hash):'';
+  if(invite){
+    draftCode=invite;form();
+    for(const b of panel.querySelectorAll('button'))b.disabled=true;
+    const note=panel.querySelector('[role="alert"]');
+    if(note)note.textContent='Загружаем снаряжение…';
+  }
   await prepareArt(cfg.render==='low'||(cfg.render==='auto'&&navigator.deviceMemory&&navigator.deviceMemory<=4));
   view=new View(canvas,cfg);renderMenu();requestAnimationFrame(frame);
   if(onlineBuild){
-    draftCode=inviteCode(location.hash);
     const previous=session();
-    if(draftCode)form();
-    else if(previous)startNetwork('resume',previous);
+    if(invite&&layer==='network'){
+      for(const b of panel.querySelectorAll('button'))b.disabled=false;
+      const note=panel.querySelector('[role="alert"]');
+      if(note)note.textContent='';
+    }else if(!invite&&previous)startNetwork('resume',previous);
     window.addEventListener('hashchange',()=>{
       const invite=inviteCode(location.hash);
       if(invite&&screenName==='home'&&!network){draftCode=invite;form()}

@@ -2,6 +2,12 @@
 No microphone, recorded samples, browser profiles, external URLs, or speaker output.
 Run from the project root: python -B tests/chrome-audio.py [--chrome PATH].
 """
+# Automated pointer lock can steal the cursor even in headless Chromium.
+# This gate precedes Playwright imports, profile creation and QA server startup.
+import os, sys
+if (sys.platform != 'linux' or os.environ.get('PF_ISOLATED_QA') != '1'
+        or any(os.environ.get(k) for k in ('DISPLAY','WAYLAND_DISPLAY','WSL_DISTRO_NAME','WSL_INTEROP'))):
+    raise SystemExit('Only a dedicated, display-free Linux QA VM with PF_ISOLATED_QA=1 is supported. On a personal desktop use npm run check.')
 import argparse,json,os,shutil,subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -9,8 +15,7 @@ ap=argparse.ArgumentParser()
 ap.add_argument('--chrome',default=os.getenv('CHROME_BIN') or shutil.which('google-chrome') or shutil.which('chromium'))
 args=ap.parse_args()
 chrome=args.chrome
-if not chrome and os.name=='nt':
-    chrome=os.path.join(os.environ['ProgramFiles'],'Google','Chrome','Application','chrome.exe')
+assert chrome, 'Pass --chrome /path/to/chromium on a dedicated Linux VM'
 root=Path(__file__).resolve().parent.parent
 source="""import {AudioDesk} from './ui/audio.js';
 import {soundPath} from './game/acoustics.js';

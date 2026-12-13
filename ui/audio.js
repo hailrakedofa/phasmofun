@@ -18,7 +18,7 @@ export class AudioDesk{
     this.opt=options;this.reset();this.live=0;this.enabled=false;
   }
   reset(){
-    this.last=0;this.emf=0;this.heart=0;this.air=0;this.listen=0;
+    this.last=0;this.emf=0;this.floorEMF=new Map();this.heart=0;this.air=0;this.listen=0;
     this.lastStateTime=-1;this.initial=true;this.shimmer=0;
   }
   start(){
@@ -108,6 +108,13 @@ export class AudioDesk{
     hiss(h[2]*rate*1.19,h[4]*rate,.174/rate,.72*v,toe,.017);
     if(e.floor==='wood'&&e.take%3===0)play(287*rate,420*rate,.37,.09*v,toe,'triangle',.052);
     if(e.floor==='tile')play(h[4]*rate,h[4]*rate*.986,.21,.065*v,toe);
+    // Cloth displacement and a caught heel, local to the moving foot. These are
+    // part of the same filtered bus, not an additional omnipresent scare.
+    if(ghost&&!e.distant){
+      const drag=rapid?.115:.19;
+      hiss(361*factor,1132*factor,drag,.28*v,toe*.47,.035);
+      if(e.take%4===1&&e.floor!=='rug')hiss(h[2]*.59,504,.16,.177*v,toe*1.08,.052);
+    }
   }
   // Inharmonic double strokes and breath filtered through two moving formants.
   throat(e,path){
@@ -151,9 +158,13 @@ export class AudioDesk{
       this.water(strength*(.94+.06*Math.sin(12*t)),balance,hz);
       const m=s.presence,path=m&&soundPath(l,s,p,m,yaw,12);
       const power=path?.gain||0,inCabinet=p.hidden!==null;
-      this.hiss((s.map===0?.034:s.map===1?.026:.014)*(inCabinet?.18:1),.15);
-      this.wind((.084+Math.sin(t*.44)*.027)*(inCabinet?.42:1),Math.sin(t*.16)*.25,219+s.map*36);
-      this.low(.027+.009*Math.sin(t*.26),0,43.1+s.map*2.5);
+      const zone=l.arrival?.zone(p),truck=zone==='van',yard=zone==='yard';
+      const leak=l.entrance&&!zone?clamp(1-distance(p,l.entrance)/5,0,1)*(+s.open[l.entrance.id]):0;
+      const rain=(s.map===0?.034:s.map===1?.026:.014)*(inCabinet?.18:truck?.65:yard?2.07:1+.84*leak);
+      this.hiss(rain,truck?.38:.15,truck?1525:yard?2851:2410,.24);
+      const gust=(.084+Math.sin(t*.44)*.027)*(inCabinet?.42:truck?.46:yard?1.65:1+.57*leak);
+      this.wind(gust,Math.sin(t*.16)*.25,219+s.map*36+(yard?151:0),.21);
+      this.low(truck?.044:yard?.018:.027+.009*Math.sin(t*.26),0,truck?52:43.1+s.map*2.5,.22);
       this.odd(.015+.036*power,-.13,62+.51*Math.sin(t*.45));
       this.distant(.028*power,path?.pan||0,88.39+Math.sin(t*.957)*.67);
       this.ether(power*(m?.mode==='air'?.21:.104),path?.pan||0,325+147*Math.sin(t*1.3));
@@ -172,6 +183,12 @@ export class AudioDesk{
       if(p.tool===1&&p.on&&p.meter>=2&&t>this.emf){
         this.emf=t+.86-p.meter*.139;this.sound(480+p.meter*108,920,.096,.085);
       }
+      for(const q of s.kit||[]){
+        if(q.tool!==1||!q.on||q.place!=='floor'||q.meter<2||t<(this.floorEMF.get(q.id)||0))continue;
+        this.floorEMF.set(q.id,t+.86-q.meter*.139);
+        const a=soundPath(l,s,p,q,yaw,13);
+        if(a.gain>.005)this.channel(a,q.id%7).play(480+q.meter*108,920,.096,.083);
+      }
     }
     for(const e of s.events){
       if(e.id<=this.last)continue;
@@ -186,6 +203,7 @@ export class AudioDesk{
       switch(e.kind){
         case 'lock':play(153,53,.416,.63);hiss(2182,441,.34,.75,.064);play(246,92,.54,.63,.237);break;
         case 'short':case 'surge':hiss(4110,712,.467,.5);play(157,93,.42,.21,.135,'triangle');break;
+        case 'scrape':hiss(953,176,.27,.24,.013,.048);play(223,78,.14,.069,.089);break;
         case 'scratch':hiss(649,1819,.62,.53,0,.11);play(349,217,.56,.07,.08,'triangle',.13);break;
         case 'exhale':case 'draft':hiss(189,1363,1.35,.72,0,.17);hiss(1466,290,.92,.56,.41,.07);break;
         case 'rustle':hiss(958,230,.91,.48,.02,.137);hiss(749,377,.53,.41,.263,.09);break;

@@ -3,6 +3,12 @@ npm run build; python -B tests/chrome-gear.py [--chrome PATH] [--shots FOLDER] [
 Requires playwright and Pillow. The WebSocket observer only reads the two test clients' own
 messages. All movement, interaction and camera angles are real page input (no debug commands).
 """
+# Automated pointer lock can steal the cursor even in headless Chromium.
+# This gate precedes Playwright imports, profile creation and QA server startup.
+import os, sys
+if (sys.platform != 'linux' or os.environ.get('PF_ISOLATED_QA') != '1'
+        or any(os.environ.get(k) for k in ('DISPLAY','WAYLAND_DISPLAY','WSL_DISTRO_NAME','WSL_INTEROP'))):
+    raise SystemExit('Only a dedicated, display-free Linux QA VM with PF_ISOLATED_QA=1 is supported. On a personal desktop use npm run check.')
 from PIL import Image, ImageStat, ImageChops
 import io, tempfile
 import argparse, math, os, re, secrets, shutil, subprocess, time
@@ -19,9 +25,8 @@ root=args.shots or Path(scratch.name)
 root.mkdir(exist_ok=True,parents=True)
 work=Path(__file__).resolve().parent.parent
 browser_path=args.chrome
-if not browser_path and os.name=='nt':
-    browser_path=os.path.join(os.environ['ProgramFiles'],'Google','Chrome','Application','chrome.exe')
-assert (work/'dist'/'v5'/'main.js').is_file(),'Build first: npm run build'
+assert browser_path, 'Pass --chrome /path/to/chromium on a dedicated Linux VM'
+assert (work/'dist'/'v7'/'main.js').is_file(),'Build first: npm run build'
 
 nonce=secrets.token_hex(12)
 boot="""import {launch} from './server.js';
@@ -190,18 +195,33 @@ try:
                         for col,img in enumerate(bank[i]):out.paste(img,(((i-begin)%2*2+col)*260,(i-begin)//2*260))
                     out.save(root/(name+'.png'))
                 bank={}
+                def front():
+                    walk(0,6.4,17.57);view(0,6.48,16,1.14)
+                    a.keyboard.press('e');until(lambda:states[1]['open'][-1]==1)
+                    walk(0,6.4,13.15);walk(1,6.4,14.52)
+                if part!='gear':front()
                 if part=='gear':
-                    walk(0,6.4,13.11)
-                    see(0,1,1.53);see(1,0)
-                    print('actor, observer',[(player(k)['x'],player(k)['z'])for k in (0,1)])
                     for k in range(10):
-                        a.keyboard.press(str((k+1)%10))
-                        until(lambda:joint(0,k))
+                        rack=next(q for q in states[0]['kit'] if q['tool']==k and q['place']=='rack')
+                        walk(0,6.4,rack['z']);walk(1,6.4,rack['z']+1.47)
+                        view(0,rack['x'],rack['z'],rack['y'])
+                        a.keyboard.press('e');until(lambda:joint(0,k))
+                        see(0,1,1.53);see(1,0)
                         pair(k)
-                        prev=player()['pose']
-                        a.mouse.click(*mousepos[0])
-                        until(lambda:player(0,1)['pose']!=prev and player(0,1)['pose']['k']=='use')
-                        print('1P / observer / use',k)
+                        if k>=8:continue
+                        prev=player()['pose'];aim(0,0,-.34)
+                        if k<5:
+                            a.keyboard.press('Space')
+                            until(lambda:player(0,1)['pose']!=prev and player(0,1)['pose']['k']=='use')
+                        a.keyboard.press('g')
+                        until(lambda:joint(0,-1))
+                        print('1P / observer / powered or carried',k)
+                    front()
+                    for i,k in enumerate((8,9)):
+                        a.keyboard.press(str(i+1));until(lambda:joint(0,k))
+                        aim(0,0,-.3);a.keyboard.press('Space')
+                        until(lambda:player(0,1)['pose']['k']=='use')
+                        a.wait_for_timeout(910)
                     sheet('PF-Kit-1',0,6);sheet('PF-Kit-2',6,10)
                     assert resources.get('field-kit.bin')==200
                     diag=diagnose(b);assert 'Комплект: 20' in diag and 'Основной' in diag
@@ -271,7 +291,7 @@ try:
                     walk(0,14.42,6.74)
                     collect(10,11,450)
                     sheet('PF-Carry',10,14)
-                    walk(0,11.98,6.39);walk(0,10.59,5.46)
+                    walk(0,11.98,6.39);walk(0,11.37,5.08);walk(0,10.59,5.14)
                     view(0,10.49,4.25,.51)
                     h=pull(0,.49);assert h['kind']=='cupboard' and .47<h['value']<.52,h
                     view(0,10.55,3.83,1.14)
@@ -283,11 +303,12 @@ try:
                     print('drawer, cupboard and tap OK')
                 else:
                     walk(0,6.4,12.78)
-                    walk(0,8.31,12.79)
-                    view(0,9.60,12.8,1.16)
+                    walk(0,8.45,12.79)
+                    view(0,10.3,13.68,1.16)
                     h=pull(0,-.46)
                     assert h['kind']=='door' and .50<h['value']<.56,h
                     until(lambda:states[1]['open'][10]==h['value'])
+                    view(0,10.18,13.19,1.16)
                     h=pull(0,1);assert h['value']==1,h
                     walk(0,10.85,12.78)
                     walk(0,15.13,12.78)

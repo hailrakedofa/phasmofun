@@ -40,7 +40,11 @@ export function present(v,s,p,u,dt,soft,loss){
       g.traverse(node=>{if(node.isMesh){node.material=mat;node.layers[family===2?'disable':'enable'](2)}});
       g.userData.family=family;g.userData.recovery=!!v.check?.safe;
     }
-    const walk=q.still||soft?0:Math.sin((q.gait||0)*3.79);
+    const next=q.still||soft?0:q.plant??Math.sin((q.gait||0)*3.79);
+    // Keep the swing in phase across invisible frames and 15 Hz snapshots,
+    // including the first planted foot after a stationary opening.
+    const old=v.lastGhost?.mesh===g?v.lastGhost.weight:next;
+    const walk=soft||loss?0:old+(next-old)*(1-Math.exp(-dt*33));
     const restless=soft?0:Math.tanh(5*Math.sin(t*1.37+.33*Math.cos(t*2.24)));
     const gait=!!q.stunned,reach=loss?clamp(loss/.49,0,1):
       q.stunned?0:hunting||m?.mode==='approach'?clamp((2.45-distance(p,q))*.61,0,1):0;
@@ -50,12 +54,13 @@ export function present(v,s,p,u,dt,soft,loss){
     const warp=!v.lastGhost||distance(v.lastGhost,q)>1.3||g!==v.lastGhost.mesh;
     const amt=warp||loss?1:1-Math.exp(-dt*24);
     g.position.x+=(q.x-g.position.x)*amt;g.position.z+=(q.z-g.position.z)*amt;
-    g.position.y=.009+Math.abs(walk)*.024;
+    const planted=Math.abs(walk);
+    g.position.y=.009+(q.still?0:(1-planted)*.023)+(gait?.014:0);
     const diff=aim-g.rotation.y;
     g.rotation.order='YXZ';
     g.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*(warp||loss?1:1-Math.exp(-dt*10));
     g.rotation.x=gait?.241:.027+.047*reach;
-    g.rotation.z=gait?.177:.028*walk;
+    g.rotation.z=gait?.177:.035*walk;
     g.userData.head.rotation.set((gait?.56:hunting?.054:.183)+walk*.062+lean-.093*reach,
       .16*restless,-.17-.111*restless);
     const syllable=soft?.15:Math.pow(.5+.5*Math.sin(t*8.4+Math.cos(t*3.2)),2);
@@ -65,11 +70,15 @@ export function present(v,s,p,u,dt,soft,loss){
       arm.rotation.set(-1.44*reach*(sign>0?.86:1)+sign*walk*.29+.14*restless,
         -.18*sign*reach,sign*(.018+.053*reach));
     }
-    for(const leg of g.userData.legs)leg.rotation.x=-leg.userData.side*walk*.413;
-    v.lastGhost={mesh:g,x:q.x,z:q.z};
+    for(const leg of g.userData.legs){
+      const flex=leg.userData.side*walk;
+      leg.rotation.x=-flex*(flex<0?.402:.347);
+      leg.rotation.z=.025*flex;
+    }
+    v.lastGhost={mesh:g,x:q.x,z:q.z,weight:walk};
     v.sleeve.position.set(g.position.x,.022,g.position.z);
     u.ether.value.set(q.x,1.3,q.z);
-    u.pulse.value=g.visible?(family===1?.18:.74):0;
+    u.pulse.value=g.visible?(family===1?.18:.74)*(soft?.81:q.rim??1):0;
   }else v.lastGhost=null;
   const fog=m?.mode==='air'?m:s.mist;
   for(let i=0;i<v.gasp.length;i++){

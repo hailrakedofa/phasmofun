@@ -18,7 +18,7 @@ function deviations(rand,n){
 export class Veil{
   constructor(id,time,shape,rand){
     this.shape=shape;this.base=shape;
-    this.next=time;this.fade=time;this.rand=rand;
+    this.next=time;this.entered=time;this.fade=time;this.rand=rand;
     this.count=0;this.open=false;this.palette(id);
   }
   palette(id){
@@ -36,9 +36,17 @@ export class Veil{
       this.shape=this.id===19&&[12,27,39,54,62,80,105,120].includes(this.count)?
         (this.base+1+Number(this.rand()<.5))%3:this.base;
       // Overlapping appearances must not schedule a stale off-frame between them.
+      if(this.fade<=this.next)this.entered=this.next;
       this.fade=Math.max(this.fade,this.next+duration);this.next+=interval;
     }
     this.open=time<this.fade;return this.open;
+  }
+  // Do not broadcast future off/on times or the private pattern. The visible
+  // interval is untouched; this only feathers the reflected light at its edges.
+  rim(time){
+    if(!this.open)return 0;
+    const x=clamp(Math.min((time-this.entered)/.036,(this.fade-time)/.051),0,1);
+    return Math.round(100*(.52+.48*x*x*(3-2*x)))/100;
   }
 }
 export function appearance(id,rand){

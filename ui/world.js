@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {Batch} from './surface.js';
+import {jamb,doorLeaf} from '../game/hinges.js';
 import {furniture,windowUnit,radio,lamp} from './props.js';
 import {height,size,half,opening} from '../game/map.js';
 import {randFrom} from '../game/rules.js';
@@ -99,11 +100,12 @@ function trim(b,w,dx,dz,x,z,tint){
     }
   }
 }
-function door(b,w,year=1984){
+function door(b,sx,year=1984){
+  const w=jamb*2;
   const old=year===1984,clinic=year===1963,wide=w*.5,col=old?0x926c4d:clinic?0x9eab9d:0x78847c;
-  b.box(0,1.182,0,w,2.364,.072,0x332f28,1);
-  for(const side of [-1,1])for(const sx of [-1,1]){
-    b.push(sx*w*.252,0,side*.041,side===1?0:Math.PI);
+  b.box(-sx*w*.25,1.182,0,w*.5-.006,2.364,.072,0x332f28,1);
+  for(const side of [-1,1]){
+    b.push(-sx*w*.25,0,side*.041,side===1?0:Math.PI);
     b.box(0,1.181,0,w*.49,2.336,.034,col,old?1:11);
     for(const y of [.593,1.742]){
       const width=w*.367,height=y>1?1.039:.877;
@@ -138,12 +140,14 @@ function powerBox(b){
   for(let i=-1;i<=1;i++)b.cyl(i*.16,2.53,0,.021,1.18,iron,11);
 }
 export function buildWorld(l,mat,tex){
-  const group=new T.Group(),b=new Batch(),fixtures=[],slides=[],lights=[],signs=[];
+  const group=new T.Group(),interior=new T.Group(),b=new Batch(),fixtures=[],leaves=[],lights=[],signs=[];
   const rng=randFrom(l.map.year);
   const year=l.map.year,clinic=year===1963,hub=year===1971;
   const palette=year===1984?[0xede4d4,3,0xd4bfae]:hub?[0xcacac2,7,0x828e88]:[0xe6e4d7,21,0x759293];
   for(const wall of l.walls)trim(b,Math.max(wall.w,wall.d),wall.dx,wall.dz,wall.x,wall.z,palette);
+  const rim=l.entrance?new Batch():null,shell=b;
   for(const g of l.doors){
+    const b=g.exterior?rim:shell;
     const ang=g.alongX?0:Math.PI/2;
     b.push(g.x,0,g.z,ang).box(0,2.76,0,opening,.72,.16,palette[0],palette[1])
       .box(0,2.421,0,opening+.234,.148,.261,wood,1)
@@ -153,24 +157,24 @@ export function buildWorld(l,mat,tex){
       .box(i*(opening*.5-.024),1.19,0,.033,2.373,.275,brass,1);
     b.pop();
     if(!g.arch){
-      const panel=new Batch();door(panel,opening-.02,year);
-      // A pocket rail and limit stops explain the sideways travel, on both sides.
-      b.push(g.x,0,g.z,ang);
-      for(const z of [-.144,.144]){
-        b.box(0,2.365,z,opening+.231,.036,.039,iron,11)
-          .box(0,2.369,z*1.11,opening+.176,.009,.009,0x8d8270,11);
-        for(const sign of [-1,1]){
-          b.box(sign*.965,2.34,z,.067,.089,.036,0x494b45,11)
-            .rod([sign*.965,2.34,z],[sign*.965,2.34,z*1.17],.013,brass,11);
+      // The origins sit at the hinge pins, not at the centre of the opening.
+      for(let j=0;j<2;j++){
+        const panel=new Batch(),side=j?1:-1,pivot=doorLeaf(g,j,0,0);
+        door(panel,side,year);
+        for(const y of [.292,1.121,2.139]){
+          panel.cyl(0,y,0,.024,.17,brass,11);
+          for(const sign of [-1,1])panel.box(-side*.044,y,sign*.061,.078,.092,.009,iron,11)
+            .cyl(-side*.059,y,sign*.07,.005,.016,brass,11,0,[Math.PI/2,0,0]);
         }
+        const mesh=panel.mesh(mat);mesh.rotation.y=ang;mesh.position.set(pivot.x,0,pivot.z);
+        (g.exterior?group:interior).add(mesh);leaves.push({mesh,g,ang,side});
       }
-      b.pop();
-      const mesh=panel.mesh(mat);mesh.rotation.y=ang;mesh.position.set(g.x,0,g.z);group.add(mesh);slides.push({mesh,g});
     }
+    if(g.exterior)continue;
     for(const side of [-1,1]){
       const r=l.rooms[side===1?(g.alongX?g.a:g.b):(g.alongX?g.b:g.a)];
       const sign=label(r.name.toUpperCase(),'#242927','#d0caba',4.78);sign.scale.setScalar(1.139);sign.rotation.y=ang+(side===1?0:Math.PI);
-      sign.position.set(g.x+(g.alongX?0:side*.109),2.686,g.z+(g.alongX?side*.109:0));group.add(sign);signs.push(sign);
+      sign.position.set(g.x+(g.alongX?0:side*.109),2.686,g.z+(g.alongX?side*.109:0));interior.add(sign);signs.push(sign);
     }
   }
   for(const r of l.rooms){
@@ -211,8 +215,8 @@ export function buildWorld(l,mat,tex){
       }
       for(const dx of [-.643,.643])b.box(dx,2.598,0,.047,.066,.308,0x575b54,11);
     }
-    bulb.position.set(x,industrial?2.591:2.572,z);group.add(bulb);
-    const bloom=halo(tex,x,2.41,z,industrial?0xb3e8ed:0xffb166,2.5);group.add(bloom);
+    bulb.position.set(x,industrial?2.591:2.572,z);interior.add(bulb);
+    const bloom=halo(tex,x,2.41,z,industrial?0xb3e8ed:0xffb166,2.5);interior.add(bloom);
     lights.push({bulb,bloom,industrial});
     b.box(1.26,1.366,-3.084,.213,.291,.062,0x534f43,11);
     for(const h of [1.266,1.473]){
@@ -221,11 +225,11 @@ export function buildWorld(l,mat,tex){
     }
     b.box(1.26,1.366,-3.066,.182,.268,.064,0xdad2bc,11).box(1.26,1.367,-3.022,.109,.15,.042,0x342e25)
       .box(1.26,1.373,-2.984,.071,.092,.06,0xd7cfb8,11,0,[-.26,0,0]);
-    const led=halo(tex,x+1.26,1.526,z-2.99,0x93ffbc,.149,.87);group.add(led);fixtures.push(led);
+    const led=halo(tex,x+1.26,1.526,z-2.99,0x93ffbc,.149,.87);interior.add(led);fixtures.push(led);
     if(r.id===l.map.box){
       b.push(-1.31,0,3.009,Math.PI);powerBox(b);b.pop();
       const sign=label('ЩИТОК','#543420','#ffda8e');sign.scale.setScalar(.75);sign.position.set(x-1.31,2.191,z+2.947);
-      sign.rotation.y=Math.PI;group.add(sign);
+      sign.rotation.y=Math.PI;interior.add(sign);
     }
     if(r.id===l.map.seal){
       b.push(-1.4,1.161,-2.917).box(0,-.039,0,.98,.074,.417,wood,1);
@@ -302,16 +306,16 @@ export function buildWorld(l,mat,tex){
       b.box(sx,.004+rng()*.004,sz,w,.006,w*(.27+rng()*.57),j%2?0x91836d:0x685d4b,4,0,[.032,rng()*6.28,.024]);
     }
     if(r.id===l.map.entry){
-      b.push(0,0,3.023,Math.PI);door(b,1.86,year);b.pop();
-      const sign=label('ВЫХОД','#264435','#d6ffcd');
-      sign.scale.setScalar(.94);sign.position.set(x,2.611,z+2.93);sign.rotation.y=Math.PI;group.add(sign);
       b.box(0,.013,2.31,1.833,.021,.993,0xd4c7aa,8);
     }
     b.pop();
   }
-  group.add(b.mesh(mat));
-  for(const prop of l.props){group.add(furniture(prop,mat,year));group.add(shadow(tex,prop))}
-  return {group,fixtures,slides,lights,signs};
+  interior.add(b.mesh(mat));
+  for(const prop of l.props){interior.add(furniture(prop,mat,year));interior.add(shadow(tex,prop))}
+  // The moving front leaves and their own casing remain in view when the
+  // opaque portal occludes the entire interior, including all light blooms.
+  group.add(interior);if(rim)group.add(rim.mesh(mat));
+  return {group,interior,fixtures,leaves,lights,signs};
 }
 // A dedicated, interactive title shot. No separate downloaded background.
 export function studio(mat,tex){

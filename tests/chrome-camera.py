@@ -3,6 +3,12 @@ Run npm run build first, then python -B tests/chrome-camera.py [--chrome PATH] [
 Requires Python 3 and Playwright. No secrets or saved profiles. Only the two denial tests impose
 a restriction (one intentional failure after Escape; native browser sandbox without pointer lock).
 """
+# Automated pointer lock can steal the cursor even in headless Chromium.
+# This gate precedes Playwright imports, profile creation and QA server startup.
+import os, sys
+if (sys.platform != 'linux' or os.environ.get('PF_ISOLATED_QA') != '1'
+        or any(os.environ.get(k) for k in ('DISPLAY','WAYLAND_DISPLAY','WSL_DISTRO_NAME','WSL_INTEROP'))):
+    raise SystemExit('Only a dedicated, display-free Linux QA VM with PF_ISOLATED_QA=1 is supported. On a personal desktop use npm run check.')
 import argparse, math, os, re, secrets, shutil, subprocess, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -15,9 +21,8 @@ args=ap.parse_args()
 if args.shots:args.shots.mkdir(exist_ok=True,parents=True)
 work=Path(__file__).resolve().parent.parent
 browser_path=args.chrome
-if not browser_path and os.name=='nt':
-    browser_path=os.path.join(os.environ['ProgramFiles'],'Google','Chrome','Application','chrome.exe')
-assert (work/'dist'/'v5'/'main.js').is_file(),'Build first: npm run build'
+assert browser_path, 'Pass --chrome /path/to/chromium on a dedicated Linux VM'
+assert (work/'dist'/'v7'/'main.js').is_file(),'Build first: npm run build'
 
 nonce=secrets.token_hex(12)
 boot="""import {launch} from './server.js';
@@ -65,7 +70,7 @@ try:
                 act(p,'start').wait_for(timeout=30000)
                 act(p,'start').click()
                 act(p,'enter').click()
-                expect(p.locator('#location')).to_contain_text('Прихожая',timeout=16000)
+                expect(p.locator('#location')).to_contain_text('Фургон',timeout=16000)
             def wait_for_lock(p,want):
                 until=time.monotonic()+3
                 while time.monotonic()<until:
@@ -110,7 +115,9 @@ try:
                 while True:
                     # This is the player's actual heading on the game map, not a mock or a JS variable.
                     actual=angle(p)
-                    expected=math.degrees(.171+dx*.0026)
+                    # Spawn yaw is aligned to the double door, different for guests.
+                    bias=math.atan2(-.32,13.26) if coop and p is b else math.atan2(.29,12.36)
+                    expected=math.degrees(bias+dx*.0026)
                     err=abs((actual-expected+180)%360-180)
                     if err<.01 or not coop or time.monotonic()>=end:break
                     p.wait_for_timeout(95)
@@ -119,9 +126,10 @@ try:
                 p.keyboard.press('m')
                 if not drag:lock(p)
             def no_use(p):
-                expect(p.locator('#readout')).to_contain_text('Термометр')
-                assert 'Замер…' not in p.locator('#readout').inner_text()
-                assert '°C' not in p.locator('#readout').inner_text()
+                expect(p.locator('#readout')).to_contain_text('Пусто')
+                # An accidental released click now triggers the empty-hand message.
+                assert '0 / 3' in p.locator('#readout').inner_text()
+                assert 'В руке ничего нет' not in p.locator('#notice').inner_text()
             def pair(p,delay=0):
                 p.keyboard.press('Escape')
                 expect(act(p,'resume')).to_be_visible()

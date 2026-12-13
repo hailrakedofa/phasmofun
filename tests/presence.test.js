@@ -108,7 +108,7 @@ test('walls, door edges and cabinet slits are physical; no hits through a rail o
   put(g,3,1.87);put(a,3.4,1.87);assert.equal(c.touch(a),false);
   const rail=l.doors[10];
   put(g,rail.x-.36,rail.z+.32);put(a,rail.x+.36,rail.z+.32);
-  s.open[10]=.55;assert.equal(c.touch(a),false);s.open[10]=.89;assert.equal(c.touch(a),true);
+  s.open[10]=.21;assert.equal(c.touch(a),false);s.open[10]=.96;assert.equal(c.touch(a),true);
   const h=l.house.closets[0];put(a,h.x,h.z-.29);put(g,h.x,h.z+.34);
   assert.equal(c.touch(a),false);s.angles[h.id]=[1,1];assert.equal(c.touch(a),true);
   s.angles[h.id]=[.086,.086];put(g,h.x+.53,h.z+.19);

@@ -59,7 +59,10 @@ const instruments=[
   'M8 6l4 14 4-14-4 2zM8 13h8M10 4L8 2m6 2 2-2',
   'M8 5h8l1 4v12H7V9zM8 9h8M9 2h6m-5 12h4m-4 3h4'
 ];
-export const belt=selected=>gear.map(([name],i)=>'<span title="'+name+'" class="'+(selected===i?'sel':'')+'"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="'+instruments[i]+'"/></svg>'+(i+1)%10+'</span>').join('');
+export const belt=(selected,slots=gear.map((_,i)=>i))=>slots.map((tool,i)=>{
+  const name=gear[tool]?.[0]||'Свободно',d=instruments[tool]||'M6 12h12';
+  return '<span title="'+name+'" class="'+(selected===i?'sel':'')+'"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="'+d+'"/></svg>'+(i+1)%10+'</span>';
+}).join('');
 export function mapPicker(map){
   return dialog('Выберите объект',maps.map((m,i)=>`<button class="choice ${map===i?'selected':''}" data-act="map:${i}" aria-pressed="${map===i}"><span class="map-icon">${mapSvg(level(i))}</span>
     <span><h3>${m.name}</h3><p>${m.place}</p><small>${m.weather} · ${m.names.length} комнат · ${m.year}</small></span></button>`).join(''));
@@ -78,16 +81,16 @@ export function settings(opt){
    '<small>Экономный режим: без динамических теней. Качество текстур изменится после обновления вкладки.</small>'+btn('close','Готово','main'));
 }
 const basics=`<h3>Вернитесь с версией</h3>
-<p>Найдите источник помех, подтвердите улики и выберите сущность в журнале. Чтобы закончить дело, подойдите к двери под зелёной табличкой «Выход» в первой комнате и нажмите E.</p>
+<p>Найдите источник помех, подтвердите улики и выберите сущность в журнале. Чтобы закончить дело, вернитесь к пульту выезда в фургоне и нажмите E.</p>
 <div class="divider"></div><h3>Первая проверка</h3>
-<p>Начните с термометра: зайдите в комнату и нажмите левую кнопку мыши. Замер занимает 1,5 секунды. В холодной комнате положите планшет (7) и сетку (6). Загляните в оптику (5), послушайте радио (4) при выключенном потолочном свете.</p>
-<p>Измеритель ЭМП (2) реагирует на недавний стук. УФ-след (3) ищите на выключателе справа от центра северной стены. Пропущенная улика ничего не доказывает.</p>
+<p>Выберите до трёх предметов на стойке в фургоне. Наведите прицел и нажмите E. Налобный фонарь (F) уже на вас и не занимает слот. Начните с термометра, измерителя ЭМП и планшета.</p>
+<p>ЛКМ включает термометр. Первый результат через 1,5 с, затем автоматические отсчёты дважды в секунду. В холодной комнате оставьте планшет на E и вернитесь за сеткой. Включённый ЭМП можно бросить на G: он продолжит реагировать там, где упал. УФ-след ищите на выключателе.</p>
 <div class="divider"></div><h3>Явление или охота?</h3>
 <p>Шёпот, движение двери и помехи ещё не означают погоню. При обычном явлении можно потерять рассудок, но не жизнь. Если защёлкнулся выход, бегите сразу: сначала слышно присутствие, потом шаги. За стеной звук глуше.</p>
 <p>Бегите за угол, нажмите X, чтобы полностью погасить электронику, и откройте шкаф. Зайдите внутрь и закройте обе дверцы. Не оставляйте щель. Если вас заметили на входе или услышали внутри, дверцы могут открыть. Не бегите к выходу до отбоя. Всевидящий находит даже в укрытии: медленно обводите его вокруг комнат.</p>
 <p>Если вас настигли, камера переключится на живых операторов. Стрелки меняют канал; дождитесь выезда группы для общего отчёта.</p>
-<p>Свет в комнате сохраняет рассудок. Щиток, укрытия и опасная архивная лента отмечены на плане. Печать (8) предотвращает охоту поблизости, полынь (9) сбивает погоню, соль (0) помогает узнать путь.</p>`;
-const controls=[['W A S D','Движение'],['Мышь / стрелки','Осмотр. Без захвата мыши зажмите правую кнопку и тяните.'],['V','Повторить захват после игры с ПКМ. При отказе браузера нажмите «Вернуть обзор мышью».'],['Shift / C','Бег / присесть'],['E / R','E — взять вещь, открыть или закрыть дверцы, ящик, кран. R — бережно опустить предмет или открыть шкаф.'],['ЛКМ на ручке','Удерживайте и тяните вниз, чтобы открыть, вверх, чтобы закрыть. Каждая створка движется отдельно. Зайдите в шкаф и закройте обе изнутри.'],['ЛКМ с вещью','Удерживайте для замаха, отпустите для броска. Пробел — обычный бросок. Шум слышат и другие.'],['F / X','Фонарь / погасить всю электронику'],['1–0 / колесо','Выбрать оборудование'],['ЛКМ / пробел','Использовать или включить прибор'],['G','Поставить свечу (3 на группу) · свет сокращает потерю рассудка вдвое'],['Q','Позвать сущность за 4 единицы рассудка'],['J / M / Tab','Журнал / план / снаряжение'],['Esc / P','Пауза. В группе время идёт дальше.']];
+<p>Свет в комнате сохраняет рассудок. В долгой темноте он убывает быстрее, особенно с включёнными приборами. Щиток, укрытия и опасная архивная лента отмечены на плане. Печать предотвращает охоту поблизости, полынь сбивает погоню, соль помогает узнать путь.</p>`;
+const controls=[['W A S D','Движение'],['Мышь / стрелки','Осмотр. Без захвата мыши зажмите правую кнопку и тяните.'],['V','Повторить захват после игры с ПКМ. При отказе браузера нажмите «Вернуть обзор мышью».'],['Shift / C','Бег / присесть'],['E / R','E — взять предмет или взаимодействовать. Наведите на свободную поверхность и нажмите E, чтобы поставить. R — опустить вещь или открыть шкаф.'],['ЛКМ на ручке','Удерживайте и тяните вниз, чтобы открыть, вверх, чтобы закрыть. Можно идти, не отпуская ручку. Створки шкафа независимы. Зайдите в шкаф и закройте обе изнутри.'],['ЛКМ с вещью','Удерживайте для замаха, отпустите для броска. Пробел — обычный бросок. Шум слышат и другие.'],['F / X','Налобный свет / погасить всю электронику в руках и на поясе'],['1–3 / колесо','Выбрать слот / сменить предмет'],['ЛКМ / пробел','Использовать или включить прибор'],['G','Бросить предмет в руке. Работающие приборы не выключаются.'],['B','Поставить свечу (3 на группу) · свет сокращает потерю рассудка вдвое'],['Q','Позвать сущность за 4 единицы рассудка'],['J / M / Tab','Журнал / план / снаряжение'],['Esc / P','Пауза. В группе время идёт дальше.']];
 const keyGuide=()=>controls.map(([k,txt])=>'<div class="check"><kbd>'+k+'</kbd><span>'+txt+'</span></div>').join('');
 export function guide(){
   return dialog('Памятка оператора','<div class="board"><div>'+basics+'</div><div><h3>Управление</h3>'+keyGuide()+'<p class="note">На сенсорном экране двигайте обзор справа, ходите кругом слева. Настройки позволяют включить экранные кнопки вручную.</p></div></div>',
@@ -118,7 +121,7 @@ export function briefing(l,mode,goals){
   return dialog('Дело № 0'+(maps.indexOf(m)+1)+'  /  '+m.name,`<div class="board"><div>${mapSvg(l,{open:l.doors.map(a=>a.arch),power:false,players:[],items:{},ritual:true})}
     <small>У — шкаф · Щ — щиток · Л — лента · К — кран</small></div>
     <div><p class="eyebrow">${m.time} · ${m.weather} · ${d.name}</p><div class="divider"></div>
-    <h3>Найдите источник</h3><p>Проверьте комнаты термометром (ЛКМ). В самой холодной комнате ищите улики. Выберите версию в журнале J и вернитесь к выходу.</p>
+    <h3>Найдите источник</h3><p>Возьмите до трёх приборов со стойки в фургоне (E). Начните с термометра. В самой холодной комнате ищите улики, отметьте версию в журнале J и вернитесь к пульту выезда.</p>
     <div class="divider"></div><h3>Дополнительные цели</h3>${goals.map(k=>'<div class="check">○ '+assignments[k][0]+'</div>').join('')}</div></div>`,
     '<small>WASD — идти · E — действие · X — погасить приборы · Esc — пауза</small>'+btn('enter','Войти '+icon('arrow'),'main'),true,'',false);
 }
@@ -202,7 +205,7 @@ export function casePage(l,s,p,chosen,opt){
       <div class="hypothesis"><p>Версия: <b>${byId(chosen)?.name||'не выбрана'}</b></p><button data-act="tab:0">Сверить ↗</button></div>
     </section>
     <section><div class="folio-kicker">Группа · Охот: ${s.hunts}</div><header class="page-head"><h3>Операторы</h3><button data-act="tab:1">Карта ↗</button></header>
-      ${s.players.map((a,i)=>'<div class="case-line"><span>'+(i+1)+'. '+esc(a.name)+(a.id===p.id?' · вы':'')+'</span><b>'+(a.left?'Вышел':a.dead?'Потерян':a.disconnect?'Нет связи':Math.ceil(a.calm)+'% · '+l.rooms[l.roomAt(a)].name)+'</b></div>').join('')}
+      ${s.players.map((a,i)=>'<div class="case-line"><span>'+(i+1)+'. '+esc(a.name)+(a.id===p.id?' · вы':'')+'</span><b>'+(a.left?'Вышел':a.dead?'Потерян':a.disconnect?'Нет связи':Math.ceil(a.calm)+'% · '+(l.rooms[l.roomAt(a)]?.name??(l.arrival?.zone(a)==='van'?'Фургон':'Двор')))+'</b></div>').join('')}
       <p class="folio-note">Свечи: ${s.charges.candle} · Соль: ${s.charges.salt} · Полынь: ${s.charges.sage}</p>
       <label for="fieldNote"><h4>Мои записи</h4></label>
       <textarea id="fieldNote" maxlength="600" rows="5" placeholder="Время стука, реакция на соль, показания…">${esc(opt.note||'')}</textarea>
@@ -215,7 +218,18 @@ export function journal(l,s,p,marks,tab,chosen,net,opt={}){
   let body='';
   if(tab===0)body=evidence(s,marks,chosen,pool,opt);
   if(tab===1)body=mapPage(l,s,p,opt);
-  if(tab===2)body='<div class="page-head"><h3>Снаряжение</h3><div><button data-act="candle">Свеча · G · '+s.charges.candle+'</button><button data-act="call">Позвать · Q · −4</button></div></div><div class="equipment">'+gear.map(([title,action,desc],j)=>`<button class="${p.tool===j?'selected':''}" data-act="tool:${j}" aria-pressed="${p.tool===j}"><kbd>${(j+1)%10}</kbd> <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="${instruments[j]}"/></svg> ${title} <p>${desc}</p></button>`).join('')+'</div>';
+  if(tab===2){
+    const slots=p.slots||[],used=slots.filter(n=>n!==null).length;
+    body='<div class="page-head"><h3>Снаряжение · '+used+' / 3</h3><div><button data-act="candle">Свеча · B · '+s.charges.candle+'</button><button data-act="call">Позвать · Q · −4</button></div></div>'+
+      '<p class="folio-note">E — взять со стойки или установить на свободной поверхности. G — бросить. 1–3 — выбрать слот.</p><div class="equipment">'+
+      gear.map(([title,action,desc],j)=>{
+        const n=slots.findIndex(id=>s.kit?.[id]?.tool===j),items=s.kit?.filter(q=>q.tool===j)||[];
+        const where=items.some(q=>q.place==='rack')?'Стойка':items.some(q=>q.place==='slot')?'У напарника':'На объекте';
+        const key=n<0?'disabled':'data-act="tool:'+n+'"';
+        return '<button class="'+(p.tool===j?'selected':'')+'" '+key+' aria-pressed="'+(p.tool===j)+'"><kbd>'+(n<0?where:n+1)+
+          '</kbd> <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="'+instruments[j]+'"/></svg> '+title+'<p>'+desc+'</p></button>';
+      }).join('')+'</div>';
+  }
   if(tab===3)body=casePage(l,s,p,chosen,opt);
   if(tab===4)body='<div class="page-head"><h3>Управление</h3></div><div class="keys-list">'+keyGuide()+'</div>';
   if(tab===5)body=dossier(s,marks,chosen,pool,opt);
@@ -235,7 +249,7 @@ export function report(l,s,p){
   const result=p.dead?'Связь потеряна':r.perfect?'Полный отчёт':r.right?'Версия подтверждена':'Источник не опознан';
   return dialog(result,`<p class="eyebrow">${l.map.name} · ${time(s.time)} · Охот: ${s.hunts}</p><div class="divider"></div>
     ${p.loss?'<p class="note">Контакт · '+time(p.loss.at)+' · '+l.rooms[l.roomAt(p)].name+'. '+
-      (p.loss.why==='live'?'В момент контакта была включена электроника. Перед укрытием нажмите X.':p.loss.why==='stride'?'В момент контакта вы двигались. За углом переходите на шаг в приседе.':'Дистанция стала слишком мала. Закройте путь и смените направление.')+'</p>':''}
+      (({view:'Вас заметили. Уйдите за угол и смените направление.',live:'Сигнал прибора выдал позицию. Перед укрытием нажмите X.',voice:'Голос или радио выдали позицию. В погоне соблюдайте тишину.',stride:'Были слышны шаги. Перейдите на шаг в приседе.'})[p.loss.why]||'Дистанция стала слишком мала. Закройте путь и смените направление.')+'</p>':''}
     <div class="card"><h3>${a.name} · ${l.rooms[r.home].name}</h3><p>${a.note}</p>
     <small>${r.traces.map(k=>(s.marks.includes(k)?'✓ ':'○ ')+clues[k][0]).join(' · ')}</small></div>
     <p class="note">Ваша версия: ${name}. ${p.dead?'Награда за выезд потеряна.':''}</p><div class="divider"></div>
@@ -253,12 +267,19 @@ export function stats(prof){
 export function prompt(q,s,p){
   const h=p?.handle;
   if(h){
-    const percent=h.kind==='drawer'||h.kind==='door';
-    return '<kbd>ЛКМ</kbd> '+(h.blocked?'Упор':percent?'Ход':h.part?'Правая':'Левая')+' · '+
+    const percent=h.kind==='drawer';
+    return '<kbd>ЛКМ</kbd> '+(h.blocked?'Упор':percent?'Ход':h.kind==='door'?'Дверь':h.part?'Правая':'Левая')+' · '+
       Math.round(h.value*(percent?100:89))+(percent?'%':'°')+' · ↓ открыть ↑ закрыть';
   }
-  if(!q)return p?.carry!=null?'<kbd>R</kbd> Опустить · ЛКМ бросить':'';
-  if(q.kind==='loose')return '<kbd>E</kbd> Взять · '+cargo[q.type].name;
+  if(!q)return p?.carry!=null||p?.tool>=0&&p?.slots?'<kbd>E</kbd> Поставить · <kbd>G</kbd> Бросить':'';
+  if(q.kind==='kit'){
+    const item=s.kit[q.id],title=gear[item.tool][0];
+    const value=item.tool===1&&item.on?' · '+item.meter+' / 5':item.tool===0&&item.on&&item.temp!=null?' · '+item.temp.toFixed(1)+' °C':'';
+    if(item.tool===6&&item.deployed&&s.items.book?.written&&!p.seen.includes('w'))return '<kbd>E</kbd> Прочитать планшет';
+    if(p.slots.every(n=>n!==null))return title+value+' · 3 / 3 · <kbd>G</kbd> Бросить';
+    return '<kbd>E</kbd> Взять · '+title+value;
+  }
+  if(q.kind==='loose')return p.slots?.every(n=>n!==null)?'3 / 3 · <kbd>G</kbd> Бросить':'<kbd>E</kbd> Взять · '+cargo[q.type].name;
   if(q.kind==='closet'){
     const f=s.wardrobes?.[q.id];
     const open=s.angles?.[f]?.some(n=>n>.03);
@@ -270,21 +291,26 @@ export function prompt(q,s,p){
     return '<kbd>E</kbd> '+(state?'Закрыть ':'Открыть ')+what+
       (q.kind==='tap'||p?.carry!=null?'':' · <kbd>ЛКМ</kbd> тянуть');
   }
-  const words={door:s.open[q.id]?'Закрыть дверь':'Открыть дверь',light:s.lights[q.id]?'Погасить свет':'Включить свет',
+  if(q.kind==='door'&&q.exterior&&s.phase!=='field')return 'Вход заперт до конца охоты';
+  const words={door:+s.open[q.id]>=.56?'Закрыть дверь':'Открыть дверь',light:s.lights[q.id]?'Погасить свет':'Включить свет',
     box:s.power?'Обесточить щиток':'Подать питание',closet:'Спрятаться',out:'Покинуть укрытие',key:'Забрать ключ архива',book:'Прочитать планшет',ritual:s.ritual?'Прослушать ленту · −24 рассудка':'Лента пуста',exit:s.phase==='field'?'Выезд и отчёт':'Выход заперт'};
-  return '<kbd>E</kbd> '+words[q.kind]+(q.kind==='door'&&p?.carry==null?' · <kbd>ЛКМ</kbd> сдвинуть':'');
+  return '<kbd>E</kbd> '+words[q.kind]+(q.kind==='door'&&p?.carry==null?' · <kbd>ЛКМ</kbd> тянуть':'');
 }
 export function hint(l,s,p,chosen,freeLook){
+  const zone=l.arrival?.zone(p);
+  if(zone==='van')return chosen!==null?'Слева у выхода из фургона · E на пульте — закончить дело':p.slots?.every(n=>n===null)?'Справа на стойке · наведите на прибор и нажмите E':p.tool===0&&!p.on?'ЛКМ — включить термометр · WASD — выйти к дому':'1–3 — сменить прибор · E — поставить · G — бросить';
+  if(zone==='yard')return s.phase!=='field'?'Вход заперт. Дождитесь отбоя у фургона.':chosen!==null?'Пульт выезда внутри фургона':'Наведите на створку · E — открыть или зажмите ЛКМ и потяните';
   if(p.inside!=null&&p.hidden===null)return 'Вы внутри · обе створки должны быть закрыты';
   if(p.hidden!==null)return powered(p)?'Вас слышно. X — погасить приборы':'Не двигайтесь до отбоя';
   if(s.phase==='grace'||s.phase==='hunt')return 'X — отключить приборы · Спрячьтесь в шкафу или разорвите видимость';
   if(freeLook)return 'ПКМ и движение — обзор · V — вернуть захват мыши';
-  if(chosen!==null)return 'Вернитесь к зелёной табличке «Выход» в первой комнате';
+  if(chosen!==null)return 'Вернитесь к пульту выезда в фургоне';
   if(s.marks.length>=difficulty[s.mode].limit)return 'J — выберите версию в журнале';
-  if(s.time<12)return 'WASD — ходьба · Мышь — обзор · ЛКМ — замер · E — действие';
-  if(p.tool===0&&p.temp!==null&&p.measured===l.roomAt(p)&&p.temp<6)return 'Холодно. Поставьте сетку (6) и планшет (7), затем осмотрите комнату через оптику (5).';
+  if(p.eventSeen>s.time)return 'Явление · выход открыт. Отойдите, чтобы не потерять рассудок.';
+  if(p.tool===0&&!p.on)return 'ЛКМ или пробел — включить термометр';
+  if(p.tool===0&&p.temp!==null&&p.measured===l.roomAt(p)&&p.temp<6)return 'Холодно. Поставьте сетку и планшет, затем осмотрите комнату через оптику.';
   if(p.tool===0&&p.visited.length>1&&s.marks.length===0)return 'Сравните температуры в комнатах. Ищите показания ниже 6 °C.';
   if(!s.power&&s.time<40)return 'Щиток: '+l.rooms[l.map.box].name+' · M — план';
-  if(s.time<85)return gear[p.tool][2];
+  if(s.time-(s.entryAt||0)<85)return gear[p.tool]?.[2]||'1–3 — слоты · E — взаимодействовать';
   return 'J — журнал · M — план · Tab — снаряжение';
 }

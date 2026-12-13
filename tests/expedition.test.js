@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Field} from '../game/field.js';
 import {level,focus,move} from '../game/map.js';
 import {archive,difficulty,fits,distance} from '../game/rules.js';
+import {doorCuts,doorHits} from '../game/hinges.js';
 import {cargo,hull,inSwing} from '../game/house.js';
 import {journal,mapSvg,flip,pages} from '../ui/panels.js';
 import {buildHouse,animateHouse,handObjects,types} from '../ui/house.js';
@@ -10,6 +11,16 @@ import {makeSurface} from '../ui/surface.js';
 import * as T from 'three';
 import {parseHTML} from 'linkedom';
 
+// Some items are behind the sweep of a door. Close just that panel before
+// testing a straight approach, and assert that an open leaf really occludes it.
+function clearApproach(l,s,p,q){
+  for(const d of l.doors){
+    if(!s.open[d.id]||!doorCuts(d,s.open[d.id],p,q)&&!doorHits(d,s.open[d.id],p,.22))continue;
+    if(doorCuts(d,s.open[d.id],p,q))assert.equal(l.clear(p,q,s.open,s),false);
+    s.open[d.id]=false;
+  }
+  assert.ok(l.free(p,.22,s.open));
+}
 function aim(p,q){
   p.yaw=Math.atan2(q.x-p.x,p.z-q.z);
   p.pitch=Math.atan2(q.y-(p.crouch?1.084:1.616),distance(p,q));
@@ -22,7 +33,7 @@ test('every portable on each map can be targeted, held, thrown, recovered and st
       const f=new Field({map,seed:380}),{s,l}=f,p=s.players[0],q=s.loose[item.id];
       const room=l.rooms[l.roomAt(q)],dir=q.z>room.z?-1:1;
       Object.assign(p,{x:q.x,z:q.z+dir*1.28});
-      assert.ok(l.free(p,.22,s.open),q.type+' approach in '+room.name);
+      clearApproach(l,s,p,q);assert.ok(l.free(p,.22,s.open),q.type+' approach in '+room.name);
       aim(p,q);assert.equal(focus(l,s,p)?.id,q.id,'target '+q.type+' in '+room.name);
       f.action(p.id,'use');assert.equal(p.carry,q.id);
       assert.equal(q.owner,p.id);assert.equal(p.on,false);
@@ -65,7 +76,7 @@ test('each real fitting has distinct focus, animated mesh, collision and closing
     const house=buildHouse(l,new T.Scene(),mat),v={l,house,settings:{soft:true}};
     for(const a of l.house.fixtures){
       const closet=a.kind==='wardrobe',act=closet?'swing':'use';
-      Object.assign(p,{x:a.x,z:a.z+a.dir*1.13,hidden:null});aim(p,a);
+      Object.assign(p,{x:a.x,z:a.z+a.dir*1.13,hidden:null});clearApproach(l,s,p,a);aim(p,a);
       assert.equal(focus(l,s,p)?.kind,closet?'closet':a.kind,'map '+map+' '+a.kind);
       f.action(p.id,act);assert.ok(s.fittings[a.id]);animateHouse(v,s,p,.1);
       const group=house.fixtures[a.id];

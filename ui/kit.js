@@ -64,6 +64,9 @@ export function kitMesh(id,mat,{grip=false,far=false}={}){
 export function levelOfDetail(g,far){
   if(!g||g.userData.far===far)return;
   const lod=gearBank.models[+(far||gearBank.economy)]?.[g.userData.kind];if(!lod)return;
+  // The fallback surface bakes per-vertex colours into a private copy.
+  // Swapping in the unpainted LOD would turn these props pitch black.
+  if(g.children[0].material?.vertexColors&&!lod[0].attributes.color)return;
   g.userData.far=far;
   g.children[0].geometry=lod[0];
   if(g.userData.moving)g.userData.moving.geometry=lod[1];

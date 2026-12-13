@@ -4,6 +4,12 @@ a private ephemeral server. No game client changes, control endpoints or public 
 Web Audio analyser connects ONLY to this test context's own game output, before system mute.
 Requires Python Playwright, a Chrome install, and npm run build.
 """
+# Automated pointer lock can steal the cursor even in headless Chromium.
+# This gate precedes Playwright imports, profile creation and QA server startup.
+import os, sys
+if (sys.platform != 'linux' or os.environ.get('PF_ISOLATED_QA') != '1'
+        or any(os.environ.get(k) for k in ('DISPLAY','WAYLAND_DISPLAY','WSL_DISTRO_NAME','WSL_INTEROP'))):
+    raise SystemExit('Only a dedicated, display-free Linux QA VM with PF_ISOLATED_QA=1 is supported. On a personal desktop use npm run check.')
 import json
 import tempfile
 import argparse, os, re, secrets, shutil, subprocess, time
@@ -20,9 +26,8 @@ root=args.shots or Path(scratch.name)
 root.mkdir(exist_ok=True,parents=True)
 work=Path(__file__).resolve().parent.parent
 browser_path=args.chrome
-if not browser_path and os.name=='nt':
-    browser_path=os.path.join(os.environ['ProgramFiles'],'Google','Chrome','Application','chrome.exe')
-assert (work/'dist'/'v5'/'main.js').is_file(),'Build first: npm run build'
+assert browser_path, 'Pass --chrome /path/to/chromium on a dedicated Linux VM'
+assert (work/'dist'/'v7'/'main.js').is_file(),'Build first: npm run build'
 
 nonce=secrets.token_hex(12)
 
@@ -33,23 +38,28 @@ const step=Field.prototype.step;
 Field.prototype.step=function(dt){
  const {s,g,contact:c}=this,p=s.players[0];
  if(!this.fixture){
+    // Deterministic presentation fixture only. The ordinary script and
+    // ordinary-ws.mjs exercise the full van route without any changes.
+    Object.assign(p,{x:6.29,z:14.25});
+    Object.assign(s.players[1],{x:6.4,z:24.69});
+    this.enterSite();
     this.fixture=1;this.type=byId(11);this.traces=[...this.type.set];
     c.rhythm=randFrom(510);c.rand=randFrom(312);this.rand=randFrom(612);
     g.nextRoam=g.nextEvent=g.nextAction=g.nextHunt=5000;s.shape=1;
     Object.assign(g,{x:p.x+.49,z:p.z-3.16,yaw:Math.PI+.166,path:[]});
  }
- if(this.fixture===1&&p.tool===1){
+ if(this.fixture===1&&!p.light){
     if(!c.startEvent('still'))throw Error('event unavailable');
     c.event.form=0;c.event.until=s.time+4;this.fixture=2;
  }
- if(this.fixture===2&&p.tool===2){
+ if(this.fixture===2&&p.light){
     if(c.event)c.finishEvent();
     if(!c.startEvent('air'))throw Error('event unavailable');
     // Type 11 deliberately replaces air with a crossing.
     if(c.event.k!=='cross')throw Error('wrong variant');
     c.event.form=2;c.event.until=s.time+3.2;this.fixture=3;
  }
- if(this.fixture===3&&p.tool===3){
+ if(this.fixture===3&&!p.light){
     if(c.event)c.finishEvent();
     Object.assign(g,{x:p.x-.24,z:p.z-7.03,yaw:Math.PI-.038,nextHunt:0,nextRoam:5000});
     c.faint=0;c.rhythm=randFrom(862);
@@ -122,6 +132,12 @@ try:
                 p.evaluate('Date.now=saveClock')
                 act('enter',p).click()
                 p.wait_for_function('!!document.pointerLockElement')
+                p.keyboard.down('w')
+                try:expect(p.locator('#prompt')).to_contain_text('Открыть дверь',timeout=31000)
+                finally:p.keyboard.up('w')
+                p.keyboard.press('e');p.keyboard.down('w')
+                try:expect(p.locator('#location')).to_contain_text('Прихожая',timeout=11000)
+                finally:p.keyboard.up('w')
                 p.keyboard.press('q');inspect(p);p.wait_for_timeout(670)
                 print('Solo',clock(p),'entry RMS/peak',top(p))
                 assert top(p)[0]>.002
@@ -139,7 +155,7 @@ try:
                 print('Solo mix RMS/peak before mute',top(p),'tail',top(p,5))
                 assert .006<top(p)[0] and top(p)[1]<.995 and top(p,5)[0]<.00005
                 act('retry',p).click();act('enter',p).click()
-                expect(p.locator('#location')).to_contain_text('Прихожая')
+                expect(p.locator('#location')).to_contain_text('Фургон')
                 p.context.close();print('PASS solo hunt, loss, report and retry')
             if args.part in ('duo','all'):
                 a,b=newpage(),newpage()
@@ -174,12 +190,12 @@ try:
                     client.locator('#captureMouse').click(timeout=34000)
                     client.wait_for_function('!!document.pointerLockElement')
                     inspect(client)
-                for key,kind,shotname in [('2','still','Event-Still'),('3','cross','Event-Cross')]:
+                for key,kind,shotname in [('f','still','Event-Still'),('f','cross','Event-Cross')]:
                     a.keyboard.press(key)
                     wait(lambda:all(s and s['presence'] and s['presence']['mode']==kind for s in snap))
                     a.wait_for_timeout(530);shot(a,shotname);shot(b,shotname+'-Partner')
                     assert all(s['phase']=='field' and not s['players'][0]['dead'] for s in snap)
-                a.keyboard.press('4');wait(lambda:all(s['phase']=='grace'for s in snap))
+                a.keyboard.press('f');wait(lambda:all(s['phase']=='grace'for s in snap))
                 assert all(s['figure'] is None for s in snap)
                 at=snap[0]['phaseUntil']
                 wait(lambda:all(s['phase']=='hunt' and s['figure'] and s['figure']['visible'] for s in snap),12)
@@ -213,9 +229,9 @@ try:
                 assert not a.locator('#lastSignal').is_visible()
                 assert snap[0]['players'][0]['dead'] and not snap[0]['players'][0].get('disconnect')
                 expect(a.locator('#witnessName')).to_contain_text('Гость')
-                b.keyboard.down('ArrowRight')
-                wait(lambda:2.88<snap[1]['players'][1]['yaw']<3.24,7)
-                b.keyboard.up('ArrowRight');b.wait_for_timeout(230)
+                b.keyboard.down('ArrowLeft')
+                wait(lambda:-1.65<snap[1]['players'][1]['yaw']<-1.34,7)
+                b.keyboard.up('ArrowLeft');b.wait_for_timeout(230)
                 b.keyboard.press('e');act('depart',b).click(timeout=6600)
                 for client in (a,b):expect(act('retry',client)).to_be_visible()
                 assert snap[0]['reports']==snap[1]['reports']
