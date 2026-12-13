@@ -201,11 +201,18 @@ export function revenant(mat,tex,shape=0){
     const t=v*(rows.length-1),i=Math.min(rows.length-2,Math.floor(t));
     return rows[i].map((x,j)=>x+(rows[i+1][j]-x)*(t-i));
   };
+  g.userData.arms=[];g.userData.legs=[];
+  const pivot=(batch,x,y,z,sign,keys)=>{
+    const m=batch.mesh(mat);
+    m.geometry.translate(-x,-y,-z);
+    m.position.set(x,y,z);m.userData.side=sign;g.add(m);g.userData[keys].push(m);
+  };
   // Lower legs behind the torn, asymmetric skirt.
   for(const s of [-1,1]){
-    const x=s*.091,z=s*.087;
+    const b=new Batch(),x=s*.091,z=s*.087;
     b.rod([x,.532,z],[x+s*.026,.087,z+.026],.039,0x4b4740,6);
     b.use('smooth',x+s*.022,.061,z+.061,.052,.044,.103,0x46423c,6,0,[.12,s*.157,0]);
+    pivot(b,x,.53,z,s,'legs');
   }
   const body=[
     [.147,.271,.224,-.049,-.034],[.42,.206,.172,-.023,-.028],[.74,.196,.139,0,-.015],
@@ -229,7 +236,7 @@ export function revenant(mat,tex,shape=0){
   }
   b.rod([-.035,1.426,.037],[-.039,1.638,.088],.056,skin,6);
   for(const s of [-1,1]){
-    const joint=[s*.276-.029,1.081+s*.062,.041+s*.12];
+    const b=new Batch(),joint=[s*.276-.029,1.081+s*.062,.041+s*.12];
     const hand=[s*.31-.009,.728+s*.076,.183+s*.078];
     const sleeve=[
       [hand[1]+.091,.044,.047,hand[0],hand[2]-.042],
@@ -253,34 +260,89 @@ export function revenant(mat,tex,shape=0){
       const mid=[x+s*(j-2)*.004,y-reach*.61,z+.018];
       b.rod([x,y,z],mid,.0061,skin,6).rod(mid,[x+s*(j-2)*.005-.008,y-reach,z+.042],.0048,0x746558,6);
     }
+    pivot(b,s*.17-.019,1.43,.02,s,'arms');
   }
   // Sunken face, mostly obscured behind hair; no luminous eyes or mask.
   const skull=[[-.018,.021,.021,0,.091],[.009,.052,.063,0,.064],[.055,.081,.089,0,.042],
     [.106,.092,.107,0,.027],[.151,.098,.105,0,.023],[.192,.094,.087,.004,.017],
     [.238,.067,.067,.009,.007],[.254,.021,.028,.011,.001]];
-  h.fabric(48,30,(u,v)=>{
-    const a=u*arc,[y,w,d,x,z]=sample(skull,v),x0=Math.sin(a)*w;
-    const pit=Math.exp(-((Math.abs(x0)-.041)**2/.00046+(y-.109)**2/.00039));
-    const nose=Math.exp(-(x0**2/.000147+(y-.078)**2/.00111));
-    return [x+x0,y+.007*Math.sin(a),z+d*Math.cos(a)+Math.max(0,Math.cos(a))*(nose*.024-pit*.021)];
+  const hollow=(x,y,w,h)=>Math.exp(-(x*x/(w*w)+y*y/(h*h)));
+  // One continuous surface for the temples, eyelids, cheek planes and mouth.
+  // Detail is concentrated on the front so a close contact does not resolve into
+  // spheres glued to the face. The voice moves the lower lip, not the entire head.
+  h.fabric(77,59,(u,v)=>{
+    const a=u*arc,[y,w,d,x,z]=sample(skull,v),x0=Math.sin(a)*w,b=Math.abs(x0);
+    const eye=y-.107-.046*x0,front=Math.max(0,Math.cos(a));
+    const sculpt=.023*hollow(x0,y-.079,.011,.035)+.009*hollow(x0,y-.069,.016,.009)
+      -.021*hollow(b-.038,eye,.022,.016)+.011*hollow(b-.038,eye-.019,.029,.009)
+      +.009*hollow(b-.051,y-.081,.022,.016)-.012*hollow(b-.051,y-.049,.019,.023)
+      -.009*hollow(b-.032-.32*(.067-y),y-.053,.004,.019)
+      -.024*hollow(x0,y-.034,.022,.018)+.007*hollow(x0,y-.003,.022,.01)
+      +.0013*Math.cos(y*636+b*95)*hollow(x0,y-.139,.053,.022);
+    return [x+x0,y+.007*Math.sin(a),z+d*Math.cos(a)+front*sculpt];
   },skin,6);
-  for(const s of [-1,1])h.use('smooth',s*.037,.101,.119,.019,.011,.009,0x151715,6,0,[.12,s*.182,s*.123]);
-  h.use('smooth',0,.028,.132,.014,.032,.008,0x231d19,6);
+  const rim=shape===2?0x44413a:0x554a40;
+  for(const side of [-1,1]){
+    const eye=(u,v)=>{
+      const x=(u-.5)*.042,k=Math.sin(Math.PI*u)**.72;
+      return [side*(.037+x),.108+side*.0022+x*.076+(v-.5)*k*.012,
+        .114-x*.36+.003*k];
+    };
+    h.fabric(16,6,eye,0x171817,6);
+    for(const dir of [-1,1]){
+      h.fabric(19,5,(u,v)=>{
+        const a=eye(u,dir>0?1:0),t=Math.sin(Math.PI*u);
+        return [a[0],a[1]+dir*(v*.011*t+.0011),a[2]+Math.sin(v*3.14)*.0042+.006*v];
+      },dir>0?rim:0x49453e,6);
+    }
+    h.fabric(18,4,(u,v)=>{
+      const x=(u-.5)*.053;
+      return [side*(.037+x),.124+.005*Math.sin(Math.PI*u)+.005*v+x*.09,.133-.38*x-.009*Math.cos(6.28*u)];
+    },0x403931,6);
+    h.use('smooth',side*.012,.067,.144,.0078,.0063,.0065,skin,6);
+    h.use('smooth',side*.009,.063,.147,.0049,.002,.003,0x2a2824,6);
+    // A few small irregular side folds running from nose to cheek.
+    for(let k=0;k<3;k++)h.fabric(10,2,(u,v)=>{
+      const x=.018+k*.004+.019*u;
+      return [side*x,.073-.029*u-.006*u*u+.0018*v,.139-.016*u-.002*k+.0016*Math.sin(u*6.28)];
+    },k===1?0x554e45:0x62594f,6);
+  }
+  const lip=(u,v)=>{
+    const x=(u-.5)*.047,t=Math.sin(Math.PI*u)**.71;
+    return [x,.031+.0013*Math.sin(u*7)+x*.052+(v-.5)*.018*t,.13-.009*(2*u-1)**2+.0014*Math.cos(u*17)];
+  };
+  h.fabric(24,7,lip,0x211e1b,6);
+  const jaw=new Batch();
+  for(const dir of [-1,1]){
+    (dir>0?h:jaw).fabric(28,7,(u,v)=>{
+      const [x,y,z]=lip(u,dir>0?1:0),t=Math.sin(u*Math.PI);
+      return [x,y+dir*(.008*v*t+.0011),z+.0041*Math.sin(v*3.14)+.0016*t];
+    },dir>0?0x463a34:0x594942,6);
+  }
   h.use('smooth',.001,.231,.022,.093,.051,.099,hair,6);
   h.fabric(64,21,(u,v)=>{
-    const a=u*arc,w=.109-.062*Math.pow(v,7),length=.34+.086*Math.sin(a*3);
+    const a=u*arc,w=.109-.062*Math.pow(v,7),length=(shape===2?.232:.34)+.086*Math.sin(a*3);
     const edge=Math.max(0,Math.cos(a))**16;
     return [Math.sin(a)*(w+.009*Math.cos(21*a))-.028*(1-v),.277-(1-v)*(length-.198*edge),
       .027+Math.cos(a)*(w+.033+.014*(1-v))];
   },hair,6);
-  for(let i=0;i<57;i++){
-    const sign=i%2?1:-1,a=sign*(.21+r()*2.84),length=.179+r()*.398;
+  for(let i=0;i<(shape===2?24:57);i++){
+    const sign=i%2?1:-1,a=sign*(.21+r()*2.84),length=shape===2?.076+r()*.168:.179+r()*.398;
     const x=Math.sin(a)*.099,z=Math.cos(a)*.135;
     h.fabric(2,7,(u,v)=>{
       const f=1-v;
       return [x+sign*f*(.054+.012*Math.cos(16*f+a))+(u-.5)*.024*(1-.67*f)-f*.017,
         .206-f*length,.041+z+f*(.022+.022*Math.sin(a*8+f*3))];
     },i%5?hair:0x302921,6);
+  }
+  // Finer torn strands cut the edge against the lamp at arm's length.
+  for(let k=0;k<98;k++){
+    const angle=(k%2?1:-1)*(.27+r()*1.67),w=.0009+r()*.0021,L=.18+r()*(shape===2?.14:.39);
+    h.fabric(1,9,(u,v)=>{
+      const f=1-v;
+      return [Math.sin(angle)*(.118+f*.078)+(u-.5)*w+.012*Math.sin(k+9*f)-.031*f,
+        .231-L*f,.046+Math.cos(angle)*(.138+f*.043)+.023*Math.sin(k*.38+f*7.7)];
+    },k%5===0?0x3f382f:hair,6);
   }
   if(shape===1){
     h.use('smooth',0,.273,.015,.098,.047,.108,0x55493c,6);
@@ -292,15 +354,23 @@ export function revenant(mat,tex,shape=0){
       return [w*Math.sin(a)-.031*(1-v),.313-(1-v)*(.516-.406*edge),.014+(w+.032)*Math.cos(a)];
     },0x55493c,6);
   }else if(shape===2){
+    // This outline has a short fringe and a broad, folded rain cape. Make the
+    // one-flash replacement readable by silhouette, even with no colour.
+    b.fabric(56,16,(u,v)=>{
+      const a=arc*u,sag=Math.sin(7*a+1.44*v)*.013;
+      const width=.11+.243*Math.sqrt(1-v)+sag;
+      return [width*Math.sin(a)-.024,1.503-(1-v)*(.472+.10*Math.cos(3*a)+.041*Math.sin(a*11)),
+        (.078+width*.48)*Math.cos(a)+.021+sag];
+    },0x344046,6);
     for(let i=0;i<6;i++){
       const z=.188+.003*i;
       b.rod([-.16,1.24-i*.082,z-.049],[.061,1.132-i*.071,z-.031],.007,0x282827,6)
         .rod([.061,1.132-i*.071,z-.031],[.153,1.137-i*.068,z-.087],.006,0x2b2929,6);
     }
   }
-  const head=h.mesh(mat);head.position.set(-.031,1.492,.092);head.rotation.x=.279;
+  const head=h.mesh(mat);g.userData.lip=jaw.mesh(mat);head.add(g.userData.lip);head.position.set(-.031,1.492,.092);head.rotation.x=.279;
   g.add(b.mesh(mat),head);g.userData.head=head;
-  g.scale.y=[1.024,1.109,.983][shape];
+  g.scale.y=[1.024,1.109,.946][shape];g.scale.x=[.957,1,1.143][shape];
   return g;
 }
 export function partner(mat){

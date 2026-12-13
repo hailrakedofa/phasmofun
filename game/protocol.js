@@ -1,7 +1,7 @@
 import {byId,difficulty,gear} from './rules.js';
 import {maps} from './map.js';
 
-export const protocol=4, graceSeconds=60;
+export const protocol=5, graceSeconds=60;
 export const roomRE=/^[0-9A-F]{16}$/;
 export const ticketRE=/^[0-9a-f]{48}$/;
 export const normalizeCode=raw=>String(raw||'').trim().replace(/[\s-]/g,'').toUpperCase();

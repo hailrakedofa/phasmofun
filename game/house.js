@@ -187,8 +187,7 @@ export function tickHouse(field,dt){
     }
     if(force>1.4&&!(v.quiet>s.time)){
       field.event('impact',q,a.impact);v.quiet=s.time+.12;
-      if(s.phase==='hunt'&&field.g.stunned<=s.time&&!field.g.chase&&distance(field.g,q)<6)
-        field.g.noise={x:q.x,z:q.z,until:s.time+1.8};
+      field.contact?.distraction(q,6);
     }
   }
 }

@@ -9,6 +9,8 @@ import {device,held,lcd,revenant,partner} from './actors.js';
 import {randFrom,clamp} from '../game/rules.js';
 import {slideLength} from '../game/hinges.js';
 import {lit} from '../game/field.js';
+import {ripple} from '../game/veil.js';
+import {setupPresence,present} from './presence.js';
 
 const dummy=999;
 function handprint(extra){
@@ -112,6 +114,7 @@ export class View {
   disposeField(){
     if(this.scene)dispose(this.scene,[this.mat,this.tex,this.check?.surface,...this.prints]);
     this.floorMap?.dispose();this.floorMap=null;
+    for(const m of this.skin||[])m?.dispose();this.skin=null;this.lastGhost=null;this.observer=null;
     this.scene=null;this.world=null;this.currentMap=null;this.grips=null;
   }
   load(l){
@@ -119,7 +122,7 @@ export class View {
     this.world=buildWorld(l,this.mat,this.tex);this.floorMap=bakeFloor(l);
     const sc=this.scene=new T.Scene();sc.add(this.world.group);
     this.house=buildHouse(l,sc,this.mat,this.tex);
-    this.motes=dust();sc.add(this.motes);this.models=[0,1,2].map(i=>revenant(this.mat,this.tex,i));sc.add(...this.models);
+    this.motes=dust();sc.add(this.motes);this.models=[0,1,2].map(i=>revenant(this.mat,this.tex,i));sc.add(...this.models);setupPresence(this);
     this.fly=Array.from({length:5},()=>{
       const b=new Batch().cyl(0,0,0,.064,.142,0xe3dac5,11).cyl(0,.035,0,.082,.027,0x808c80,11)
         .cyl(0,-.035,0,.082,.027,0x808c80,11);
@@ -203,7 +206,7 @@ export class View {
     this.check?.inspect('menu',this.title,cam);
     this.gl.clear();this.gl.render(this.title,cam);
   }
-  render(s,p,yaw,pitch,dt,network=false){
+  render(s,p,yaw,pitch,dt,network=false,loss=0){
     const l=this.l,cam=this.camera,cfg=this.settings,t=s.time,soft=cfg.soft,world=this.world;
     this.empty();const u=this.mat.uniforms;
     // Only the nearest lit teammate contributes a second, soft-edged cone.
@@ -216,23 +219,32 @@ export class View {
       u.aim.value.set(Math.sin(source.yaw)*Math.cos(tilt),Math.sin(tilt),-Math.cos(source.yaw)*Math.cos(tilt));
     }else u.partner.value.w=0;
     u.baked.value=1;u.shadowMapLocal.value=this.floorMap;
-    const hunt=s.phase==='hunt'||s.phase==='grace',flicker=hunt&&!soft?(.84+.16*Math.sin(t*14)):1;
-    const eye=p.crouch?1.084:1.616;
+    const hunt=s.phase==='hunt'||s.phase==='grace',flicker=ripple(s.presence,p,t,soft);
+    if(p.id!==this.observer){this.viewpoint=null;this.observer=p.id}
+    const drift=loss&&!soft?clamp((loss-.38)*.84,0,1):0;
+    const eye=(p.crouch?1.084:1.616)-.66*drift;
     const walk=!soft&&p.moving?Math.sin(p.distance*7)*.027:0;
     if(!this.viewpoint)this.viewpoint=new T.Vector3(p.x,eye,p.z);
     this.viewpoint.lerp(new T.Vector3(p.x,eye,p.z),1-Math.exp(-dt*(network?23:48)));
     cam.position.copy(this.viewpoint);cam.position.y+=walk;
-    cam.rotation.set(pitch,-yaw,soft?0:walk*.2,'YXZ');
+    if(loss&&!soft){
+      const a=Math.atan2(p.loss.x-p.x,p.z-p.loss.z)-yaw;
+      const k=clamp(loss/.36,0,1);
+      yaw+=Math.atan2(Math.sin(a),Math.cos(a))*k*(2-k);
+      pitch=pitch*(1-k)+.046*k+.286*drift;
+    }
+    cam.rotation.set(pitch,-yaw,soft?0:walk*.2+.391*drift,'YXZ');
     const night=p.tool===4&&p.on;
-    cam.fov=night?58:cfg.fov;cam.updateProjectionMatrix();
+    cam.fov=night?58:cfg.fov-Math.sin(drift*3.14)*6;cam.updateProjectionMatrix();
     cam.getWorldDirection(u.direction.value);
-    u.torch.value=p.light?flicker:0;u.night.value=night?1:0;u.uvLight.value=p.tool===2&&p.on?1:0;
+    u.torch.value=loss?clamp(.81-loss*.61,0,.81):p.light?flicker:0;u.night.value=night?1:0;u.uvLight.value=p.tool===2&&p.on?1:0;
     u.clock.value=t;u.lens.value=cfg.brightness*(p.inside!=null&&!p.light?1.25:1);
     this.handMat.uniforms.lens.value=cfg.brightness;this.handMat.uniforms.torch.value=u.torch.value; // eyes adapt inside a cabinet; instruments do not
-    if(hunt)u.grade.value.set(1.084,.91,.89);else if(s.map===1)u.grade.value.set(.88,.98,1.08);
+    if(loss)u.grade.value.set(.83,.92,.93);
+    else if(hunt&&!soft)u.grade.value.set(1.015,.97,.946);else if(s.map===1)u.grade.value.set(.88,.98,1.08);
     for(const r of l.rooms){
       const i=r.id,fixture=world.lights[i],on=lit(s,i);
-      const b=on?flicker:0;
+      const b=on?ripple(s.presence,r,t,soft):0;
       u.lamps.value[i].set(r.x,r.z,b,fixture.industrial?1:0);
       fixture.bulb.material.color.setHex(on?(fixture.industrial?0xbce7ee:0xffe7bc):0x474b49);
       fixture.bloom.visible=on;fixture.bloom.material.opacity=(fixture.industrial?.29:.355)*b;
@@ -301,21 +313,16 @@ export class View {
         mesh.material.opacity=.16*(1-h);mesh.scale.setScalar(.71+h);
       }
     });
-    this.body=this.models[s.shape];for(const m of this.models)m.visible=m===this.body&&!!s.figure&&(s.figure.visible||soft);
-    if(s.figure){
-      const q=s.figure;
-      const step=soft?0:Math.sin(t*(hunt?9:2.6)),turn=soft?0:Math.tanh(7*Math.sin(t*1.73));
-      this.body.position.set(q.x,.013+.016*Math.abs(step),q.z);
-      this.body.rotation.set(q.stunned?.314:.055,Math.atan2(p.x-q.x,p.z-q.z)+step*.055,q.stunned?.264:.039*step);
-      this.body.userData.head.rotation.set((hunt?.026:.269)+step*.079,.184*turn,-.203-.146*turn);
-      u.ether.value.set(q.x,1.3,q.z);u.pulse.value=this.body.visible?1:.14;
-    }
+    present(this,s,p,u,dt,soft,loss);
     this.orb.visible=this.orbCore.visible=!!s.orb&&night;
     if(this.orb.visible)for(const orb of [this.orb,this.orbCore])orb.position.set(s.orb.x,s.orb.y,s.orb.z);
     this.grid.visible=!!s.grid&&(!s.grid.optics||night);
     if(this.grid.visible){this.grid.position.set(s.grid.x+.31*Math.sin(t*4),.08,s.grid.z);this.grid.rotation.y=t}
     for(const mate of s.players){
-      if(mate.id===p.id)continue;
+      if(mate.id===p.id){
+        const old=this.partners.get(mate.id);if(old)old.visible=false;
+        continue;
+      }
       let item=this.partners.get(mate.id);
       if(!item){
         item=partner(this.mat);item.traverse(o=>{if(o.material===this.mat)o.layers.enable(2)});
@@ -326,13 +333,16 @@ export class View {
         shade.rotation.x=-Math.PI/2;item.userData.shade=shade;item.add(shade);
         item.position.set(mate.x,0,mate.z);this.partners.set(mate.id,item);this.scene.add(item);
       }
-      item.visible=!mate.dead&&!mate.left&&mate.hidden===null;
+      const fade=mate.loss?clamp((t-mate.loss.at)/1.4,0,1):1;
+      const fallen=mate.dead&&fade<1&&!!mate.loss;
+      item.visible=(!mate.dead||fallen)&&!mate.left&&mate.hidden===null;
       const blend=1-Math.exp(-dt*18);
       const yaw=Math.PI-mate.yaw;
       const facing=Math.atan2(Math.sin(yaw-item.rotation.y),Math.cos(yaw-item.rotation.y));
       item.rotation.y+=facing*blend;
       const bend=item.userData.bend=(item.userData.bend||0)*(1-blend)+(+mate.crouch)*blend;
-      const drop=.752*(1-Math.cos(bend*1.232));
+      const drop=.752*(1-Math.cos(bend*1.232))+(fallen?fade*fade*1.62:0);
+      item.rotation.z=fallen?Math.sin(fade*1.7)*.27:0;item.rotation.x=fallen?.64*fade:0;
       item.position.lerp(new T.Vector3(mate.x,-drop,mate.z),blend);item.position.y=-drop;
       const stride=mate.moving&&!soft?Math.sin(mate.distance*4.6)*(mate.run?.47:.29):0;
       for(const sign of [-1,1]){
@@ -351,7 +361,7 @@ export class View {
         item.userData.arm.rotation.x+=stride*.105;
         item.userData.support.rotation.x-=stride*.37;
       }
-      item.userData.sign.visible=dsq>2.8&&dsq<48&&l.clear(p,mate,s.open,s);
+      item.userData.sign.visible=!fallen&&dsq>2.8&&dsq<48&&l.clear(p,mate,s.open,s);
       item.userData.sign.scale.setScalar(Math.min(.54,Math.sqrt(dsq)*.226));
       item.userData.sign.lookAt(cam.position);
     }

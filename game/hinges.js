@@ -93,13 +93,15 @@ function at(s,f,j){return f.kind==='door'?+s.open[f.id]:s.angles[f.id][j]}
 function locked(s,p,f,j=-1){
   return s.players.some(a=>a!==p&&a.handle?.kind===f.kind&&a.handle.id===f.id&&(j===-1||a.handle.part===j));
 }
-function blocked(s,p,f,j,t){
-  if(f.kind==='wardrobe'&&t>.03&&s.players.some(a=>a!==p&&alive(a)&&a.hidden===f.room))return true;
+function blocked(s,p,f,j,t,intrusion){
+  if(!intrusion&&f.kind==='wardrobe'&&t>.03&&s.players.some(a=>a!==p&&alive(a)&&a.hidden===f.room))return true;
   if(s.players.some(a=>alive(a)&&touches(f,j,t,a,.219)))return true;
+  const shadow=s.phase==='hunt'?s.figure:s.phase==='grace'?s.presence:null;
+  if(shadow&&touches(f,j,t,shadow,.173))return true;
   const y=f.kind==='drawer'?.81:f.kind==='cupboard'?.85:2.49;
   return s.loose.some(q=>!q.owner&&q.y<y+.14&&touches(f,j,t,q,q.bound||.067));
 }
-export function sweep(s,p,f,j,goal){
+export function sweep(s,p,f,j,goal,intrusion=false){
   const a=at(s,f,j),end=clamp(goal,0,1);
   if(Math.abs(a-end)<1e-6)return a;
   // Continuous mouse input can jump directly between the two end stops. Never tunnel
@@ -108,7 +110,7 @@ export function sweep(s,p,f,j,goal){
   let t=a;
   for(let k=1;k<=count;k++){
     const v=k===count?end:a+(end-a)*k/count;
-    if(blocked(s,p,f,j,v))break;
+    if(blocked(s,p,f,j,v,intrusion))break;
     t=v;
   }
   if(f.kind==='door')s.open[f.id]=t===1?true:t===0?false:t;
@@ -121,6 +123,7 @@ export function sweep(s,p,f,j,goal){
 function notify(field,p,f,opening){
   field.event(f.kind==='door'?'door':f.kind==='drawer'?'drawer':'hinge',f,opening?'open':'close');
   if(field.s.phase==='field')field.usedProps.add(f.kind+':'+f.id);
+  else if(f.kind!=='wardrobe')field.contact.distraction(f,4);
   p.pose={k:'pull',t:field.s.time};
 }
 export function quick(field,p,f){

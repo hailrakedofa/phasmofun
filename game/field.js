@@ -1,14 +1,16 @@
-import {begin,adjust,quick,stopGesture,shelter,sweep} from './hinges.js';
+import {Encounter} from './encounter.js';
+import {emitStep,stride} from './acoustics.js';
+import {begin,adjust,quick,stopGesture,shelter} from './hinges.js';
 import {setupHouse,tickHouse,useFixture,take,release} from './house.js';
-import {archive,byId,difficulty,pick,randFrom,distance,clamp,sample,stamina,pace,clues,pay} from './rules.js';
-import {level,move,place,facing,focus,route} from './map.js';
+import {archive,byId,difficulty,pick,randFrom,distance,clamp,sample,stamina,clues,pay} from './rules.js';
+import {level,move,place,facing,focus} from './map.js';
 
 const at=p=>({x:p.x,z:p.z});
 const operative=p=>!p.left&&!p.dead;
 export const powered=p=>p.light||(p.tool<=4&&p.on);
 export const lit=(s,id)=>s.power&&!!s.lights[id];
 export const watched=(l,s,p,q,reach=7,cone=.58)=>q&&distance(p,q)<reach&&(distance(p,q)<.72||facing(p,q)>cone)&&l.clear(p,q,s.open,s);
-const gap=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+
 export function newInvestigator(id,name,spawn,diff){
   return {id,name,...at(spawn),yaw:0,pitch:0,energy:3,wait:0,tired:false,calm:diff.calm,light:true,on:true,tool:0,carry:null,stowed:false,handle:null,inside:null,wind:null,pose:null,
     run:false,moving:false,crouch:false,distance:0,hidden:null,dead:false,left:false,choice:null,
@@ -35,20 +37,24 @@ export class Field {
       open:l.doors.map(d=>d.arch||d.a===l.entry.id||d.b===l.entry.id||this.rand()<.32),key:{kind:'key',radius:1.6,x:keyRoom.x-.75,z:keyRoom.z+.68},
       players:team.map((p,i)=>newInvestigator(p.id,p.name,{x:l.spawn.x+(i%2)*.63,z:l.spawn.z-Math.floor(i/2)*.66},df)),
       charges:{ward:2,sage:2,salt:3,candle:3},flying:[],shape:seed%3,items:{salt:[]},marks:[],goals,done:[],signals:[],events:[],eventId:0,ritual:true,
-      figure:null,grid:null,orb:null,reports:null,hunts:0,disturbance:0,sealTime:0};
+      presence:null,tracks:[],mist:null,figure:null,grid:null,orb:null,reports:null,hunts:0,disturbance:0,sealTime:0};
     this.flight=new Map();setupHouse(l,this.s);
     this.inputs={};this.teamSize=team.length;this.nextGrid=0;this.nextSweep=0;this.nextPage=0;this.manifest=0;
-    this.mimic();this.setOptics();
+    this.contact=new Encounter(this,seed);this.mimic();this.setOptics();
   }
   mimic(){
-    if(this.type.id===20)this.g.copy=pick([0,2,5,7,9,11,13,18,26,29],this.rand);
+    if(this.type.id===20){
+      this.g.copy=pick(archive.filter(a=>a.id!==20&&a.id!==this.g.copy),this.rand).id;
+      this.g.mood=0;this.g.candles=0;this.g.age=this.g.ageTime=0;
+    }
   }
   get behavior(){return this.type.id===20?this.g.copy:this.type.id}
   get living(){return this.s.players.filter(operative)}
   event(kind,p,detail=''){
     const s=this.s;
     s.events.push({id:++s.eventId,t:s.time,kind,detail,...at(p)});
-    if(s.events.length>18)s.events.shift();
+    if(s.events.length>24)s.events.shift();
+    return s.events.at(-1);
   }
   tell(p,msg,duration=3){
     p.notice={msg,until:this.s.time+duration};
@@ -132,6 +138,7 @@ export class Field {
     const s=this.s,q=focus(this.l,s,p);
     if(!q&&p.carry!==null)return release(this,p);
     if(!q)return this.tell(p,'Подойдите ближе и посмотрите на предмет',1.3);
+    if(s.phase==='hunt'&&['drawer','door','cupboard','tap','box'].includes(q.kind))this.contact.distraction(q,4);
     if(s.phase==='field'&&['light','door','box','book','key','ritual'].includes(q.kind))this.usedProps.add(q.kind+':'+q.id);
     switch(q.kind){
       case 'loose':take(this,p,q);break;
@@ -139,6 +146,8 @@ export class Field {
       case 'door':quick(this,p,q);break;
       case 'light':{
         s.lights[q.id]=!s.lights[q.id];this.event('switch',q);
+        if(s.phase==='field'&&this.behavior===6&&s.lights[q.id]&&this.l.roomAt(this.g)===q.id&&this.contact.rand()<.43)
+          this.contact.reply={room:q.id,at:s.time+.38};
         if(s.lights.filter(Boolean).length>=(this.l.map.medium?9:10)){
           s.power=false;s.lights.fill(false);this.event('breaker',q);this.announce('Перегрузка. Щиток: '+this.l.rooms[this.l.map.box].name);
         }else if(!s.power)this.tell(p,'Нет питания. Щиток: '+this.l.rooms[this.l.map.box].name);
@@ -170,7 +179,7 @@ export class Field {
     };
     switch(p.tool){
       case 0:if(p.sample<=t){p.sample=t+1.5;p.temp=null;this.event('switch',p)}break;
-      case 1:case 2:this.event('switch',p);this.tell(p,p.tool===1?'Измерение непрерывно. Ищите недавний стук.':'Ищите ладонь на выключателе после щелчка.',2);break;
+      case 1:case 2:this.event('switch',p);this.tell(p,p.tool===1?'Измерение непрерывно. Ищите недавний стук.':'Ищите ладонь на выключателе или следы после соли.',2);break;
       case 3:{
         if(p.radio>t)return;
         p.radio=t+2.5;p.reading='ШУМ';this.event('radio',p);
@@ -185,7 +194,7 @@ export class Field {
         p.film--;p.shot=t+.28;this.event('camera',p);
         if(s.figure&&s.figure.visible&&watched(l,s,p,s.figure,9,.73)){
           this.objective('image');this.tell(p,'Явление на плёнке');
-          if(this.behavior===2&&s.phase==='field'){this.manifest=0;s.figure=null}
+          if(this.behavior===2&&s.phase==='field')this.contact.finishEvent()
         }else this.tell(p,'Кадр без явления  ·  осталось '+p.film,1.5);
         break;
       }
@@ -212,7 +221,7 @@ export class Field {
     s.smoke.used=true;this.objective('sage');
     if(g.blocked<=t)g.blocked=t+(id===0?180:id===9?60:90);
     if(s.phase!=='field'){
-      g.stunned=t+(id===21?7:id===25?[5,4,6][g.mood]:5);g.chase=null;g.path=[];g.nextRoam=0;
+      this.contact.smear(id===21?7:id===25?[5,4,6][g.mood]:5);
       this.announce('Он потерял след. Уходите.');
     }
   }
@@ -232,7 +241,10 @@ export class Field {
     shelter(this,p);
     const diff=distance(before,p);p.moving=diff>.0001;
     if(dt>0){p.vx=(p.x-before.x)/dt;p.vz=(p.z-before.z)/dt}
-    if(Math.floor(p.distance/.85)!==Math.floor((p.distance+diff)/.85))this.event('step',p,p.crouch?'soft':p.run?'run':'');
+    if(p.moving){
+      p.beat=(p.beat??.68)+dt/stride(p);
+      if(p.beat>=1){p.beat%=1;emitStep(this,p);p.paceUntil=s.time+.37}
+    }else p.beat=.68;
     p.distance+=diff;
     const room=l.roomAt(p);
     if(!p.visited.includes(room))p.visited.push(room);
@@ -260,12 +272,15 @@ export class Field {
       }
     }
     if(p.tool===2&&p.on&&s.signals.some(a=>a.print&&a.fades>t&&watched(l,s,p,a,3.4,.86)))this.record(p,'u');
+    if(p.tool===2&&p.on&&s.tracks.some(mark=>watched(l,s,p,mark,2.9,.82)&&p.pitch<-.14))this.record(p,'u');
     if(p.tool===4&&p.on&&s.orb&&watched(l,s,p,s.orb,7,.72))this.record(p,'o');
     if(s.grid&&(!s.grid.optics||p.tool===4&&p.on)&&watched(l,s,p,s.grid,7,.57))this.record(p,'d');
     if(s.figure&&s.figure.visible&&watched(l,s,p,s.figure,8,.44)){
       if(s.phase==='field')this.objective('sight');
       if(!p.fright||p.fright<=t){
-        p.fright=t+9;p.calm=Math.max(0,p.calm-(this.behavior===11?16:8));this.event('fear',p);
+        p.fright=t+9;
+        if(s.phase==='hunt')p.calm=Math.max(0,p.calm-(this.behavior===2?7:3));
+        this.event('fear',p,p.id);
       }
     }
   }
@@ -283,8 +298,8 @@ export class Field {
     if(this.behavior===8&&this.living.some(p=>l.roomAt(p)===room.id)&&this.rand()<.65)return;
     if(!source&&s.items.candle?.lit&&distance(s.items.candle,this.g)<5&&(this.behavior===16||this.rand()<.23))this.blow();
     const strength=this.traces.includes('e')&&this.rand()<1/3?5:(this.rand()<.4?3:2);
-    const print=this.traces.includes('u')&&(this.type.id!==19||this.rand()<.75);
-    const extra=print&&this.type.id===19&&this.rand()<1/6;
+    const print=this.traces.includes('u')&&(this.behavior!==19||this.rand()<.75);
+    const extra=print&&this.behavior===19&&this.rand()<1/6;
     s.signals=s.signals.filter(a=>a.id!==room.id||a.end>t||!print);
     s.signals.push({...at(q),id:room.id,strength,print,extra,end:t+16,fades:t+(print?120:16)});
     if(this.behavior===6||this.rand()<.36)s.lights[room.id]=false;
@@ -296,14 +311,17 @@ export class Field {
       const angle=(i-1.5)*.42;
       s.flying.push({x:q.x,z:q.z+.08,dx:-.92+Math.sin(angle)*1.8,dz:1.79+Math.cos(angle)*.81,at:t+i*.08});
     }
-    if(this.behavior===17&&!source&&this.rand()<.5)this.disturb(l.rooms[pick(room.links,this.rand)]);
+    if(this.behavior===17&&!source&&this.rand()<.5){
+      const other=l.rooms[pick(room.links,this.rand)];
+      this.contact.echo={...at(other),until:t+20};this.disturb(other);
+    }
   }
   setOptics(){
     const {s,g,l}=this,t=s.time,r=l.rooms[this.home];
     if(this.traces.includes('o'))s.orb={x:r.x+Math.cos(t*.81)*.91,z:r.z+Math.sin(t*.68)*1.05,y:1.52+.33*Math.sin(t*1.7)};
     if(s.grid&&s.grid.until<=t)s.grid=null;
     const {dots,book,salt}=s.items;
-    if(s.phase==='field'){
+    if(s.phase==='field'&&!this.contact.event){
       if(dots&&t>this.nextGrid&&distance(g,dots)<2.5&&this.traces.includes('d')&&l.clear(g,dots,s.open,s)){
         s.grid={...at(g),until:t+3.25,optics:this.type.id===14};this.nextGrid=t+9;
       }
@@ -313,57 +331,17 @@ export class Field {
       }
     }
     for(const trap of salt)if(!trap.crushed&&distance(trap,g)<.68&&this.behavior!==1&&!(this.behavior===25&&g.mood===1)){
-      trap.crushed=true;this.objective('salt');this.event('salt',trap);
+      trap.crushed=true;if(this.traces.includes('u'))this.contact.ink=t+6;this.objective('salt');this.event('salt',trap);
       if(this.behavior===25){g.mood=1;g.nextMood=t+19}
     }
   }
-  navigate(q,dt,speed){
-    const {g,l,s}=this,t=s.time;
-    if(q&&(g.repath<=t||!g.destination||distance(q,g.destination)>.95||!g.path.length)){
-      g.destination=at(q);g.path=route(l,g,q);g.repath=t+.42;
-    }
-    const step=g.path[0];
-    if(!step)return;
-    const dx=step.x-g.x,dz=step.z-g.z,d=Math.hypot(dx,dz);
-    if(d<.045){g.path.shift();return}
-    const walk=Math.min(d,speed*dt);
-    g.yaw=Math.atan2(dx,-dz);g.x+=dx*walk/d;g.z+=dz*walk/d;
-    if(walk>=d)g.path.shift();
-    for(const door of l.doors)if(+s.open[door.id]<1&&distance(door,g)<1.25){
-      for(const p of this.living)if(p.handle?.kind==='door'&&p.handle.id===door.id)stopGesture(p);
-      s.open[door.id]=true;this.event('door',door);
-    }
-    if(this.behavior===10&&s.phase==='hunt'){
-      const near=l.doors.find(d=>!d.arch&&distance(d,g)<.64);
-      if(near)g.shut=near;
-      const d=g.shut;
-      if(d&&distance(d,g)>1.34&&this.living.every(p=>distance(p,d)>1.36)){
-        if(!this.living.some(p=>p.handle?.kind==='door'&&p.handle.id===d.id)&&sweep(s,null,d,0,0)===0)this.event('door',d);
-        g.shut=null;
-      }
-    }
-    if(t>=g.nextStep){
-      if(s.phase==='hunt'||this.manifest>t||this.rand()<.29)this.event('foot',g,this.behavior===15&&s.phase==='hunt'?'soft':'');
-      g.nextStep=t+.76/Math.max(1,speed);
-    }
-  }
-  roam(dt){
-    const {l,s,g}=this,t=s.time;
-    let q=null;
-    if(t>=g.nextRoam||(!g.path.length&&s.phase==='hunt')){
-      const anchor=l.rooms[this.home];
-      const current=l.rooms[l.roomAt(g)];
-      const spill=this.rand()<.2&&this.type.id!==14;
-      const room=s.phase==='hunt'?l.rooms[pick(current.links,this.rand)]:spill?l.rooms[pick(anchor.links,this.rand)]:anchor;
-      q={x:room.x+(this.rand()-.5)*2,z:room.z+(this.rand()-.5)*2};
-      if(!l.free(q))q=room;
-      g.nextRoam=t+(s.phase==='hunt'?4:7+this.rand()*6);
-    }
-    this.navigate(q,dt,s.phase==='hunt'?g.v:.94);
-  }
   pressure(){
     const s=this.s,id=this.behavior,g=this.g;
-    const threshold=id===8?35:id===9?70:id===23?clamp(75-6*g.age,15,75):id===6?lit(s,this.home)?40:60:50;
+    const local=this.l.roomAt(g);
+    const speaking=this.living.some(p=>p.voice>s.time+8&&distance(g,p)<2.5);
+    const electric=this.living.some(p=>powered(p)&&distance(g,p)<6)||s.items.dots&&distance(g,s.items.dots)<6;
+    const threshold=id===8?35:id===9?70:id===23?clamp(75-6*g.age,15,75):id===6?lit(s,local)?40:60:
+      id===12&&speaking?80:id===18&&electric?65:id===16?60:id===22?40:50;
     const active=this.living;
     const target=active.find(p=>p.id===g.prey);
     const calm=id===4&&target?target.calm:active.reduce((n,p)=>n+p.calm,0)/Math.max(1,active.length);
@@ -372,70 +350,30 @@ export class Field {
   beginHunt(){
     const {s,g}=this,t=s.time,id=this.behavior;
     if(t<g.blocked||t<g.nextHunt||s.phase!=='field')return false;
-    if(id===8&&this.living.some(p=>this.l.roomAt(p)===this.l.roomAt(g)))return false;
-    if(id===16&&s.items.candle?.lit&&distance(g,s.items.candle)<4){this.blow();g.nextHunt=t+4;return false}
+    const start=this.contact.legalOrigin();
+    if(!start||!this.living.length)return false;
+    if(id===8&&this.living.some(p=>this.l.roomAt(p)===this.l.roomAt(start)))return false;
+    if(id===16&&s.items.candle?.lit&&distance(start,s.items.candle)<4){this.blow();g.nextHunt=t+4;return false}
     const wardRange=id===9?6:id===25?[4,2,5][g.mood]:4;
-    if(s.items.ward&&s.charges.ward>0&&distance(g,s.items.ward)<=wardRange){
+    if(s.items.ward&&s.charges.ward>0&&distance(start,s.items.ward)<=wardRange){
       s.charges.ward--;g.nextHunt=t+(id===9?20:25);s.sealTime=t+5;
+      if(id===25&&g.mood===0){g.mood=1;g.nextMood=t+28}
       this.event('burn',s.items.ward);this.objective('ward');this.announce('Печать сорвала охоту. Зарядов: '+s.charges.ward);return false;
     }
-    g.count=this.usedProps.size;this.usedProps.clear();
+    Object.assign(g,start);g.count=this.usedProps.size;this.usedProps.clear();
     s.phase='grace';s.phaseUntil=t+this.df.grace;s.hunts++;
-    g.path=[];g.chase=null;g.line=1;g.nextRoam=0;g.stunned=0;
-    this.manifest=0;this.event('alarm',g);
+    this.manifest=0;this.contact.start();
     if(id===4&&!this.living.some(p=>p.id===g.prey))g.prey=this.living[0]?.id;
     return true;
   }
   endHunt(){
     const {s,g}=this;s.phase='field';s.phaseUntil=0;
     g.nextHunt=s.time+(this.behavior===9?20:25);g.nextRoam=0;g.nextEvent=s.time+15;
-    g.chase=null;g.path=[];g.line=1;s.figure=null;
+    this.contact.finish();g.line=1;g.stunned=0;
     if(this.living.length)this.objective('escape');
     this.event('release',g);this.announce('Замки открыты. Охота закончилась.');
   }
-  hunt(dt){
-    const {s,g,l}=this,id=this.behavior,t=s.time;
-    if(s.phase==='grace'&&t>=s.phaseUntil){s.phase='hunt';s.phaseUntil=t+this.df.hunt}
-    if(s.phase==='hunt'&&t>=s.phaseUntil){this.endHunt();return}
-    if(s.phase!=='hunt'||t<g.stunned)return;
-    const live=this.living.filter(p=>id!==4||p.id===g.prey).sort((a,b)=>distance(a,g)-distance(b,g));
-    if(!live.length){this.endHunt();return}
-    const target=live.find(p=>id===22||p.hidden===null&&distance(p,g)<13&&l.clear(g,p,s.open,s)
-      &&(distance(p,g)<2.3||gap(g.yaw,Math.atan2(p.x-g.x,g.z-p.z))<1.55));
-    let sound=null;
-    if(g.nextEar<=t){
-      g.nextEar=t+1;
-      sound=live.find(p=>{
-        const noise=Math.max(p.moving?(p.crouch?2.5:p.run?7.5:5):0,powered(p)?7.5:0,p.voice>t+8?9:0);
-        if(!noise||distance(p,g)>noise||id===12&&distance(p,g)>2)return false;
-        if(l.clear(g,p,s.open,s))return true;
-        let q=g,path=0;
-        for(const r of route(l,g,p)){path+=distance(q,r);q=r}
-        return path>0&&path<=noise*1.5;
-      });
-    }
-    const signal=target||sound;
-    if(signal){
-      g.chase={...at(signal),id:signal.id,busted:signal.hidden!==null};g.until=t+4.6;
-    }else if(g.chase&&(g.until<=t||distance(g,g.chase)<.28)){g.chase=null;g.nextRoam=0}
-    g.line=clamp(g.line+dt*(target?(id===29?.075:.05):g.chase?0:-.01),1,1.65);
-    const nearest=target||live[0];
-    const tech=live.some(a=>powered(a)&&distance(a,g)<6)||s.items.dots&&distance(s.items.dots,g)<6;
-    g.v=pace(id,{temp:this.temperatures[l.roomAt(g)],dist:distance(g,nearest),seen:!!target,heard:!!g.chase,
-      line:g.line,power:s.power,nearTech:tech,moving:nearest.moving,age:g.age,prev:g.v,dt,mood:g.mood,rapid:Math.floor(t/30)%2===0,objects:g.count});
-    if(g.chase)this.navigate(g.chase,dt,g.v);
-    else if(g.noise?.until>t)this.navigate(g.noise,dt,g.v);
-    else this.roam(dt);
-    for(const p of live){
-      const exposed=id===22||g.chase?.id===p.id&&g.chase.busted;
-      if(distance(g,p)>.72||!l.clear(g,p,s.open,s,exposed?p.inside:-1))continue;
-      if(p.hidden!==null&&!(g.chase?.id===p.id&&g.chase.busted)&&id!==22)continue;
-      stopGesture(p);release(this,p);p.dead=true;p.hidden=p.inside=null;p.light=false;p.on=false;this.event('caught',p);
-      if(!this.living.length){this.checkEnd();return}
-      if(s.mode!==2||id===4){this.endHunt();return}
-      g.chase=null;g.nextRoam=0;s.phaseUntil+=6;break;
-    }
-  }
+  hunt(dt){this.contact.hunt(dt)}
   disconnect(id){
     const p=this.s.players.find(a=>a.id===id);
     if(p&&operative(p)){stopGesture(p);release(this,p);p.dead=true;p.disconnect=true;this.checkEnd()}
@@ -443,7 +381,7 @@ export class Field {
   checkEnd(){
     if(this.living.length||this.s.phase==='end')return;
     const s=this.s,df=this.df;
-    s.phase='end';s.figure=null;s.reports={};
+    s.phase='end';s.presence=s.figure=null;s.reports={};
     for(const p of s.players){
       const right=p.choice===this.type.id;
       s.reports[p.id]={actual:this.type.id,home:this.home,traces:this.traces,right,
@@ -455,7 +393,7 @@ export class Field {
     if(this.s.phase==='end')return;
     const {s,l,g}=this;
     s.time+=dt;const t=s.time;
-    if(t>=g.nextCopy){this.mimic();g.nextCopy=t+30}
+    if(t>=g.nextCopy&&s.phase==='field'&&!this.contact.event){this.mimic();g.nextCopy=t+30}
     const id=this.behavior;
     for(const p of this.living)this.walk(p,dt);
     tickHouse(this,dt);
@@ -463,22 +401,18 @@ export class Field {
       const cold=i===this.home,rate=cold?(v>8?-.1:-.033):s.power?.025:v>10?-.1:0;
       this.temperatures[i]=clamp(v+dt*rate,cold&&this.traces.includes('f')?-10:1,20);
     });
-    if(id===23&&this.living.some(p=>distance(g,p)<5)){
+    if(id===23&&s.phase==='field'&&this.living.some(p=>distance(g,p)<5)){
       g.ageTime+=dt;if(g.ageTime>32){g.age=Math.min(9,g.age+1);g.ageTime=0}
     }
     s.flying=s.flying.filter(q=>t-q.at<10);
     if(s.items.candle?.lit&&s.items.candle.until<t)s.items.candle.lit=false;
     if(g.mood&&t>=g.nextMood){g.mood=g.mood===1?2:0;g.nextMood=t+22}
     this.sage();
+    this.contact.still=true;
+    this.contact.portals(dt);
     if(s.phase==='field'){
-      this.roam(dt);
-      if(t>=g.nextAction){this.disturb();g.nextAction=t+6+this.rand()*6}
-      if(t>=g.nextEvent){
-        this.manifest=t+3.8;this.event('appear',g);g.nextEvent=t+22+this.rand()*14;
-        for(const p of this.living)if(p.hidden===null&&distance(p,g)<7)p.calm=Math.max(0,p.calm-3);
-        if(this.rand()<.35)s.lights[l.roomAt(g)]=false;
-      }
-      if(t>g.nextHunt&&t>g.blocked&&t>this.nextSweep){
+      this.contact.peaceful(dt);
+      if(!this.contact.event&&t>g.nextHunt&&t>g.blocked&&t>this.nextSweep){
         this.nextSweep=t+4;
         const {calm,threshold}=this.pressure();
         if(id===16&&g.candles>=3){g.candles=0;this.beginHunt()}
@@ -486,12 +420,9 @@ export class Field {
       }
     }else this.hunt(dt);
     if(s.phase==='end')return;
-    s.signals=s.signals.filter(q=>q.fades>t);
-    this.setOptics();
-    if(s.phase!=='field'||this.manifest>t){
-      const [span,period]=id===2?[.187,1.546]:id===11?[.37308,.455]:id===22?[.25231,.455]:[.187,.599];
-      s.figure={...at(g),yaw:g.yaw,visible:s.phase!=='hunt'||t%period<span,stunned:t<g.stunned};
-    }else s.figure=null;
+    s.signals=s.signals.filter(q=>q.fades>t);s.tracks=s.tracks.filter(q=>q.until>t);
+    if(s.mist&&s.mist.at+1.4<t)s.mist=null;
+    this.setOptics();this.contact.publish();
     for(const p of this.living)this.observe(p);
   }
 }

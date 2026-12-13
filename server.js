@@ -115,7 +115,7 @@ export async function launch(port=47839,{host='127.0.0.1',origin='',graceMs=1000
     if(!r.game){roster(r);return}
     const p=r.game.s.players.find(a=>a.id===slot.id);
     r.game.cancel(p.id);
-    if(!p.dead)p.disconnect=false;
+    p.disconnect=false;
     send(c,{kind:'start',state:r.game.s,resumed:true});
   }
   hub.on('connection',c=>{

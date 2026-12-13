@@ -27,7 +27,59 @@ let acc=0,previous=0,menuFrame=0,lastSend=0,lastHud=0,finished=false,slotTimer=0
 const remote=location.protocol==='https:';
 const blankNotes=()=>({pins:[],note:'',zoom:1,room:null,filter:false});
 let notebook=blankNotes(),draftCode='',lastMap=0;
-let cache={},gesture=null;
+let cache={},gesture=null,lossStart=null,lastLoss=false,watchId=null,quiet=false;
+const cut=el('lastSignal'),witness=el('witness');
+function clearWitness(){
+  cut.hidden=witness.hidden=true;
+  watchId=lossStart=null;lastLoss=quiet=false;
+}
+function track(){
+  return s?.players.filter(a=>!a.left&&!a.dead)||[];
+}
+function tune(step=0){
+  const live=track();if(!live.length)return;
+  const selected=live.findIndex(q=>q.id===watchId);
+  const i=(Math.max(0,selected)+step+live.length)%live.length;
+  const q=live[i];watchId=q.id;
+  const place=l.rooms[l.roomAt(q)]?.name||'Внутри';
+  el('witnessName').textContent=q.name+' · '+place+(q.disconnect?' · Нет сигнала':'');
+  for(const c of witness.querySelectorAll('button[data-act^="watchP"],button[data-act="watchNext"]'))c.disabled=live.length<2;
+  return q;
+}
+function witnessMode(){
+  resetKeys();mouse.suspend();conceal();hud.hidden=el('touch').hidden=true;
+  witness.hidden=false;screenName='watch';tune();
+  if(sound.ctx?.state==='suspended')quiet=true;
+  witness.querySelector('[data-act="watchSound"]').textContent=quiet?'Вернуть звук':'Без звука';
+  sound.volume(!quiet);
+}
+function cutToEnd(p){
+  if(!p.loss||lastLoss)return false;
+  if(lossStart===null){
+    const age=Math.max(0,s.time-p.loss.at);
+    if(age>2.75){lastLoss=true;return false}
+    lossStart=performance.now()-age*1000;
+    resetKeys();mouse.suspend();conceal();
+    screenName='lost';hud.hidden=witness.hidden=el('touch').hidden=true;
+    cut.hidden=false;cut.style.setProperty('--black','0');cut.style.setProperty('--text','0');
+    sound.volume(true);if(age<.5)sound.lost();
+  }
+  return true;
+}
+function finalFrame(now,dt){
+  const age=clamp((now-lossStart)*.001,.001,2.75);
+  cut.style.setProperty('--black',String(clamp((age-.26)*.82,0,1)));
+  cut.style.setProperty('--text',String(clamp((age-1.18)*2.4,0,1)));
+  const p=me();
+  if(age<1.71)view.render(s,p,yaw,pitch,dt,!!network,age);
+  if(age>=2.75){
+    lastLoss=true;lossStart=null;cut.hidden=true;evaluate();
+  }
+}
+function leaveWitness(){
+  showLayer('watchExit',dialog('Отключить канал?','<p>Остальные продолжат выезд. Для общего отчёта оставайтесь на связи.</p>',
+    btn('watchBack','Наблюдать','main')+btn('home','Выйти без отчёта','important'),false,'',false));
+}
 const me=()=>s?.players.find(p=>p.id===uid);
 const playing=()=>screenName==='play'&&!layer&&!!s&&!me()?.left&&!me()?.dead;
 function paint(target,text){
@@ -77,7 +129,7 @@ function closeNet(){
   roster=null;
 }
 function toMenu(){
-  closeNet();draftCode='';resetKeys();mouse.suspend();conceal();
+  clearWitness();closeNet();draftCode='';resetKeys();mouse.suspend();conceal();
   solo=s=l=null;uid='solo';screenName='home';finished=false;
   hud.hidden=true;el('touch').hidden=true;screen.hidden=false;view?.disposeField();
   sound.volume(false);profile=read('history',initial);renderMenu();
@@ -93,9 +145,9 @@ function run(askLock=true){
   mouse.enter(askLock);
 }
 function bind(field){
-  s=field;mode=s.mode;map=s.map;l=solo?.l||level(s.map);screenName='ready';
+  clearWitness();s=field;mode=s.mode;map=s.map;l=solo?.l||level(s.map);screenName='ready';
   notebook=blankNotes();choice=null;marks={};recorded=0;tab=0;cache={};yaw=.171;pitch=-.082;finished=false;
-  sound.last=0;sound.heart=sound.emf=0;lastHud=0;slotTimer=0;mouse.preferDrag=false;
+  sound.reset();lastHud=0;slotTimer=0;mouse.preferDrag=false;
   view.load(l);screen.hidden=true;hud.hidden=true;
   view.render(s,me(),yaw,pitch,.016);
 }
@@ -132,6 +184,7 @@ function returnFromSub(){
   if(s)run();else conceal();
 }
 function dismiss(){
+  if(layer==='watchExit'){witnessMode();return}
   if(['error','report','lobby','waiting','fatal','reconnect'].includes(layer))return;
   if(layer==='briefing'){toMenu();return}
   if(layer==='network'){closeNet();conceal();return}
@@ -151,7 +204,9 @@ function evaluate(){
   while(recorded<s.marks.length)marks[s.marks[recorded++]]=1;
   if(fresh&&layer==='journal'&&(tab===0||tab===5))openJournal(tab,true);
   const p=me();
+  if(p.dead&&cutToEnd(p))return;
   if(s.phase==='end'){
+    clearWitness();
     finished=true;closeNet();screenName='end';sound.volume(false);hud.hidden=true;
     const data=s.reports[uid];
     profile=read('history',initial);profile.xp+=data.xp;profile.count++;
@@ -160,6 +215,10 @@ function evaluate(){
     profile.history.unshift({name:l.map.name,result:(p.dead?'Потеря':data.right?'Успех':'Ошибка')+' · '+byId(data.actual).name});
     profile.history=profile.history.slice(0,8);save('history',profile);
     showLayer('report',ui.report(l,s,p));return;
+  }
+  if(p.dead&&track().length){
+    if(screenName!=='watch')witnessMode();
+    return;
   }
   if((p.left||p.dead)&&layer!=='waiting'){
     hud.hidden=true;showLayer('waiting',dialog(p.dead?'Связь потеряна':'Вы покинули объект','<p>Другие операторы ещё внутри. Отчёт появится, когда дело закончится.</p>',btn('home','Уйти без отчёта'),false,'',false));
@@ -230,7 +289,7 @@ function currentInput(){
     run:!!(keys.ShiftLeft||keys.ShiftRight||touchRun),crouch:!!(keys.KeyC||keys.ControlLeft||touchCrouch)};
 }
 function action(act,value){
-  if(!s||finished)return;
+  if(!s||finished||me()?.dead||me()?.left)return;
   const p=me();
   if(act==='use'&&focus(l,s,{...p,yaw,pitch})?.kind==='exit'&&s.phase==='field')return exitDialog();
   if(act==='select')slotTimer=s.time+2.5;
@@ -245,6 +304,12 @@ function click(key){
   const [act,arg,value]=key.split(':'),index=Number(arg);
   switch(act){
     case 'home':case 'leave':toMenu();break;
+    case 'watchSound':quiet=!quiet;sound.start();sound.volume(!quiet);
+      witness.querySelector('[data-act="watchSound"]').textContent=quiet?'Вернуть звук':'Без звука';break;
+    case 'watchPrev':tune(-1);break;
+    case 'watchNext':tune(1);break;
+    case 'watchExit':leaveWitness();break;
+    case 'watchBack':witnessMode();break;
     case 'close':dismiss();break;
     case 'start':case 'retry':prepare();break;
     case 'enter':case 'resume':run();break;
@@ -313,6 +378,9 @@ document.addEventListener('keydown',e=>{
     view.check.open=e.shiftKey||!view.check.open;view.check.show();return;
   }
   if(e.repeat&&['Escape','KeyJ','Tab','KeyM','KeyP'].includes(k))return;
+  if(screenName==='watch'&&!layer&&['Escape','ArrowRight','ArrowLeft'].includes(k)){
+    e.preventDefault();if(k==='Escape')leaveWitness();else tune(k==='ArrowLeft'?-1:1);return;
+  }
   if(k==='Escape'){
     e.preventDefault();if(layer)dismiss();else if(playing())pause();return;
   }
@@ -393,12 +461,12 @@ function hudFrame(p){
   paint('location','<strong>'+l.rooms[r].name+'</strong><span>'+lamp+' · '+(s.power?'Есть питание':'Нет питания')+'</span>');
   paint('clock','<b class="record">REC</b> '+ui.time(t)+' &nbsp; Улики: '+s.marks.length+
     (cfg.fps?' · '+Math.round(view.fps)+' FPS':'')+(cfg.touch||!cfg.tutorial||t>18?'':'<br><span>J Журнал &nbsp; M План &nbsp; Esc Меню</span>'));
-  paint('phase',s.phase==='grace'?'ЗАМКИ ЗАКРЫТЫ  ·  '+Math.ceil(s.phaseUntil-t):s.phase==='hunt'?
+  paint('phase',danger&&!cfg.tutorial?'':s.phase==='grace'?'ЗАМКИ ЗАКРЫТЫ  ·  '+Math.ceil(s.phaseUntil-t):s.phase==='hunt'?
     (s.figure?.stunned?'ПОТЕРЯЛ СЛЕД':'ОХОТА  ·  '+Math.ceil(s.phaseUntil-t)+' С'):t<df.setup?'Подготовка  '+ui.time(Math.ceil(df.setup-t)):'');
-  el('phase').classList.toggle('urgent',danger);
+  el('phase').classList.toggle('urgent',danger&&cfg.tutorial);
   el('aim').classList.toggle('ready',!!q);el('slats').hidden=true;
   el('lens').classList.toggle('active',p.tool===4&&p.on);
-  el('flash').className=cfg.soft?'':p.shot>t?'exposed':danger?'danger':'';
+  el('flash').className=cfg.soft?'':p.shot>t?'exposed':danger&&cfg.tutorial?'danger':'';
   el('prompt').classList.toggle('below',!!p.handle||['tap','loose','cupboard','drawer'].includes(q?.kind));
   const groundTarget=q?.kind==='book'||q?.kind==='key';
   paint('prompt',groundTarget&&pitch>-.21&&s.players.length>1?'':ui.prompt(q,s,p));
@@ -410,7 +478,7 @@ function hudFrame(p){
   if(holding){
     el('belt').classList.remove('open');
     paint('readout','<b>'+cargo[holding.type].name+'</b> '+(p.wind!=null?'Замах · '+Math.min(100,Math.round((s.time-p.wind)*100/.87))+'% · отпустите ЛКМ':cfg.touch?'В руке':'Зажмите ЛКМ · Бросить &nbsp; R · Опустить'));
-    paint('hints',danger?'X — отключить приборы · Разорвите видимость':'');
+    paint('hints',danger&&cfg.tutorial?'X — отключить приборы · Разорвите видимость':'');
     return;
   }
   paint('belt',ui.belt(p.tool));
@@ -421,12 +489,17 @@ function hudFrame(p){
     p.meter+' / 5','',p.radio>t?p.reading:'87,6',p.film+' кадр.',s.items.dots?'На полу':'',s.items.book?'На полу':'',s.charges.ward,s.charges.sage,s.charges.salt][p.tool];
   const mode=p.tool<=4&&!p.on?'Включить':gear[p.tool][1];
   paint('readout','<b><i>'+(p.tool+1)%10+'</i>'+gear[p.tool][0]+'</b><span class="value">'+esc(extra)+'</span> '+(cfg.touch?'':'ЛКМ · ')+mode);
-  paint('hints',cfg.tutorial||danger||p.hidden!==null||mouse.mode==='manual'?ui.hint(l,s,p,choice,mouse.mode==='manual'):slotTimer>t?gear[p.tool][2]:'');
+  paint('hints',cfg.tutorial||p.hidden!==null||mouse.mode==='manual'?ui.hint(l,s,p,choice,mouse.mode==='manual'):slotTimer>t?gear[p.tool][2]:'');
 }
 function frame(now){
   const dt=Math.min(.1,Math.max(.001,(now-previous)/1000));previous=now;
   if(screenName==='home'){
     if(now-menuFrame>42){view.menu(now*.001,map);menuFrame=now}
+  }else if(screenName==='lost'&&s){
+    finalFrame(now,dt);
+  }else if(screenName==='watch'&&s){
+    const q=tune();
+    if(q){view.render(s,q,q.yaw,q.pitch,dt,true);if(!quiet)sound.frame(s,q,q.yaw,l)}
   }else if(screenName==='play'&&s&&!finished){
     const p=me();
     if(playing()&&!mouse.waiting){
@@ -440,7 +513,7 @@ function frame(now){
       while(acc>=1/60){solo.step(1/60);acc-=1/60}
       evaluate();
     }
-    if(!finished&&(playing()||network||layer==='settings')){
+    if(screenName==='play'&&!finished&&(playing()||network||layer==='settings')){
       view.render(s,p,yaw,pitch,dt,!!network);
       if(now-lastHud>=50){hudFrame(p);lastHud=now}
       if(!p.dead&&!p.left)sound.frame(s,p,yaw,l);

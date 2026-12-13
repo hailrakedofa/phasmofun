@@ -111,7 +111,8 @@ test('all displays, EMF thresholds and radio messages update; soft motion and cu
     s.signals.push({id:r.id,print:true,fades:20,extra:true});
     s.figure={visible:false,x:r.x,z:r.z};s.players.push({...p,id:'ally',name:'Группа'});
     view.render(s,p,0,0,.016,true);
-    assert.ok(view.palms[r.id].visible);assert.ok(view.body.visible);assert.ok(view.partners.get('ally').visible);
+    assert.ok(view.palms[r.id].visible);assert.equal(view.body.visible,false,'reduced motion cannot expose an invisible hunter');
+    s.figure.visible=true;view.render(s,p,0,0,.016,true);assert.ok(view.body.visible);assert.ok(view.partners.get('ally').visible);
     assert.equal(mat.uniforms.shadowIndex.value,-100);
     p.tool=4;s.orb={x:r.x,y:1.3,z:r.z};s.grid={x:r.x,z:r.z,optics:true};
     s.items.book={x:r.x,z:r.z,written:true};s.items.candle={x:r.x,z:r.z,lit:true};

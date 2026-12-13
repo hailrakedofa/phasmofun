@@ -17,7 +17,7 @@ work=Path(__file__).resolve().parent.parent
 browser_path=args.chrome
 if not browser_path and os.name=='nt':
     browser_path=os.path.join(os.environ['ProgramFiles'],'Google','Chrome','Application','chrome.exe')
-assert (work/'dist'/'v4'/'main.js').is_file(),'Build first: npm run build'
+assert (work/'dist'/'v5'/'main.js').is_file(),'Build first: npm run build'
 
 nonce=secrets.token_hex(12)
 boot="""import {launch} from './server.js';

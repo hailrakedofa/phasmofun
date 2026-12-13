@@ -456,3 +456,19 @@ kbd{display:inline-block;background:#1c2524ee;border:1px solid #b1b9aa55;border-
 #dragMouse{color:#dfd8ca;font-size:13px;margin-top:5px}
 #capture[data-state=requesting]{animation:show-request .16s step-end}
 @keyframes show-request{from{opacity:0}to{opacity:1}}
+
+/* A cut in the recorder, not a strobe. Camera controls remain outside the canvas. */
+#lastSignal{position:fixed;inset:0;pointer-events:none;display:grid;place-items:center;
+ background:radial-gradient(ellipse 63% 67%,#080c0c00 0%,#1016166b 58%,#070d0cda),linear-gradient(#05090775,#10151400 29%,#0509095c)}
+#lastSignal::before{content:'';position:absolute;inset:0;background:#050909;opacity:var(--black,0)}
+#lastSignal span{position:absolute;top:65%;letter-spacing:.23em;text-transform:uppercase;font:13px var(--mono);
+ opacity:var(--text,0);color:#d4d6c8}
+#witness{position:fixed;inset:auto 0 0;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(#070d0f00,#080d0ef2 65%);
+ padding:68px clamp(18px,5vw,84px) 34px;gap:18px;flex-wrap:wrap;color:#e5e1d4}
+#witness small{font:11px var(--mono);text-transform:uppercase;letter-spacing:.15em;color:#b9caba;display:block}
+#witness strong{font:500 clamp(17px,2.1vw,28px) var(--font)}
+#witness nav{display:flex;flex-wrap:wrap;gap:6px}
+#witness button{border:1px solid #b8b7ac52;padding:9px 14px;background:#0f1719aa}
+#witness button:hover{background:#36433d}
+#witness button:disabled{opacity:.44}
+@media(max-width:580px){#witness{gap:8px;padding-bottom:18px}#witness button{padding:8px 10px}}

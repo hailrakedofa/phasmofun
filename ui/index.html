@@ -33,6 +33,14 @@
   <button id="captureMouse">Вернуть обзор мышью</button>
   <button id="dragMouse">Играть без захвата · ПКМ / стрелки</button>
 </div>
+<aside id="lastSignal" hidden aria-live="polite">
+  <span id="lostText">Канал оборван</span>
+</aside>
+<aside id="witness" hidden aria-label="Наблюдение">
+  <div><small>Резервный канал</small><strong id="witnessName"></strong></div>
+  <nav><button data-act="watchPrev" aria-label="Предыдущий оператор">←</button><button data-act="watchNext" aria-label="Следующий оператор">→</button>
+    <button data-act="watchSound">Без звука</button><button data-act="watchExit">Выйти</button></nav>
+</aside>
 <div id="panel" hidden></div>
 <output id="renderStatus" hidden aria-live="polite"></output>
 <noscript>Для запуска игры включите JavaScript.</noscript>
